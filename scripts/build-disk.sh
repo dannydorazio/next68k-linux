@@ -20,18 +20,25 @@ set -e
 top=$(cd "$(dirname "$0")/.." && pwd)
 kind=${1:-busybox}
 
-if [ -e "$top/out/disk.img" ]; then
+# once the new disk's inputs are there
+set_aside_old_disk() {
+	[ -e "$top/out/disk.img" ] || return 0
 	if [ "$FORCE" != 1 ]; then
 		echo "out/disk.img exists; FORCE=1 replaces it (keeping out/disk.img.old)," >&2
 		echo "update-disk.sh copies debian-root/ into it" >&2
 		exit 1
 	fi
+	if users=$(lsof -t "$top/out/disk.img" 2>/dev/null); then
+		echo "out/disk.img is in use by PID $(echo $users)" >&2
+		exit 1
+	fi
 	mv "$top/out/disk.img" "$top/out/disk.img.old"
-fi
+}
 
 case $kind in
 busybox)
 	size=${2:-128}
+	set_aside_old_disk
 	exec docker run --rm -v "$top":/work next68k-build sh -ec "
 		/work/scripts/rootfs.sh /tmp/root
 		echo 'Linux on NeXT root disk' > /tmp/root/etc/disk-root
@@ -48,6 +55,7 @@ debian)
 		{ echo "no out/debian-root.img; run build-debian.sh" >&2; exit 1; }
 	[ -f "$top/out/bootblock" ] ||
 		{ echo "no out/bootblock; run build-image.sh" >&2; exit 1; }
+	set_aside_old_disk
 	# 1 MB for the label and front porch
 	exec docker run --rm -v "$top":/work next68k-build sh -ec "
 		cp --sparse=always /work/out/debian-root.img /tmp/root.img

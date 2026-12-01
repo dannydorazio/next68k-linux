@@ -6,12 +6,13 @@
 # Copy them to the NeXT over HTTP (see time-download.sh) or put them in a
 # root file system.
 #
-# usage: build-tests.sh [NAME...]   (default: all of them)
+# usage: build-tests.sh [NAME...]   (default: all of them but xbench, an X
+#   client that build-xdriver.sh builds)
 set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top/tests"
-[ $# -eq 0 ] && set -- $(ls *.c | sed 's/\.c$//')
+[ $# -eq 0 ] && set -- $(ls *.c | sed 's/\.c$//' | grep -vx xbench)
 
 exec docker run --rm -v "$top":/work -w /work/tests next68k-build sh -ec '
 	for t in "$@"; do
