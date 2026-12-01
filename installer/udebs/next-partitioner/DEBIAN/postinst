@@ -128,6 +128,18 @@ db_progress INFO next-partitioner/progress/mount
 mkdir -p /target
 mount -t ext4 /dev/$root /target || fail "mounting /dev/$root failed"
 mkdir -p /target/etc
+# dpkg needn't sync every file it unpacks while the system is installed:
+# base-installer writes this file only after debootstrap, which unpacks
+# most of the system, and finish-install removes it.
+mkdir -p /target/etc/dpkg/dpkg.cfg.d
+echo force-unsafe-io > /target/etc/dpkg/dpkg.cfg.d/force-unsafe-io
+# The NeXT's dpkg settings from debian-root/ (files left out of packages,
+# such as udev's hardware database, which udev's postinst would otherwise
+# compile for ten minutes), before debootstrap rather than with the rest
+# of the NeXT settings after it (next-installer's 40next-config).
+for f in $NEXT_LIB/target/etc/dpkg/dpkg.cfg.d/*; do
+	[ -f "$f" ] && cp -p "$f" /target/etc/dpkg/dpkg.cfg.d/
+done
 final=$(final_name $disk)
 {
 	echo "# /etc/fstab, written by the NeXT installer.  / must be the partition"

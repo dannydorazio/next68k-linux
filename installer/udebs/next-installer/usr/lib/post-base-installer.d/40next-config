@@ -1,23 +1,39 @@
 #!/bin/sh
 # Set the new system up for the NeXT as scripts/build-debian.sh sets up
 # next68k-linux's Debian image: the files from its debian-root/ that suit
-# any NeXT (build-installer.sh puts them in $NEXT_LIB/target); passwords
-# hashed with SHA-512 crypt instead of yescrypt, which takes minutes to
-# check at 25 MHz; DHCP on eth0 through systemd-networkd (preseed.cfg
-# leaves ifupdown only the loopback); 5 minutes for login, which needs
-# more than a minute while the rest of the system starts; early swap; and
-# no e2scrub_reap, which takes minutes of CPU at every boot for LVM
-# snapshots there aren't.  Runs after the base system is installed, so
-# before the users' passwords are set (user-setup-apply, from
-# finish-install).
+# any NeXT (build-installer.sh puts them in $NEXT_LIB/target), among them
+# the units, generators and udev rules it masks, which cost minutes at
+# boot on a NeXT and do nothing there; DHCP on eth0 through
+# systemd-networkd (preseed.cfg leaves ifupdown only the loopback),
+# enabled before the masks are in place, since systemctl won't enable a
+# unit that comes with masked ones; passwords hashed with SHA-512 crypt,
+# 1000 rounds (the least it allows), instead of yescrypt, which takes
+# minutes to check at 25 MHz; no "nullok" for pam_unix, which made it hash
+# an empty password at every login first; 5 minutes for login, which needs
+# more than a minute while the rest of the system starts; early swap; no
+# udev hardware database (PCI, USB, laptops) or networkd example networks,
+# which debian-root/etc/dpkg/dpkg.cfg.d/next keeps out from then on (and
+# next-partitioner put in place before debootstrap); and no e2scrub_reap,
+# which takes minutes of CPU at every boot for LVM snapshots there aren't.
+# Runs after the base system is installed, so before the users' passwords
+# are set (user-setup-apply, from finish-install, with chpasswd, which
+# goes through PAM).
 set -e
 
 . /usr/lib/next-installer/functions.sh
 
+in-target systemctl enable systemd-networkd.service
 cp -a $NEXT_LIB/target/. /target/
-sed -i 's/pam_unix.so obscure yescrypt/pam_unix.so obscure sha512 rounds=5000/' \
+in-target systemctl enable next-early-swap.service
+in-target systemctl disable e2scrub_reap.service 2>/dev/null || true
+
+sed -i 's/pam_unix.so obscure yescrypt/pam_unix.so obscure sha512 rounds=1000/' \
 	/target/etc/pam.d/common-password
+sed -i '/pam_unix.so/s/ nullok//' /target/etc/pam.d/common-auth
 sed -i -e 's/^ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' \
 	-e 's/^LOGIN_TIMEOUT.*/LOGIN_TIMEOUT		300/' /target/etc/login.defs
-in-target systemctl enable next-early-swap.service systemd-networkd.service
-in-target systemctl disable e2scrub_reap.service 2>/dev/null || true
+
+rm -f /target/usr/lib/udev/hwdb.d/* /target/usr/lib/udev/hwdb.bin \
+	/target/etc/udev/hwdb.bin
+(cd /target/usr/lib/systemd/network && rm -f 80-container-* 80-vm-vt.network \
+	80-wifi-* 80-6rd-tunnel.network *.example)

@@ -12,8 +12,15 @@
 #
 # MACHINE, CPU and FAST are run-previous.sh's (default cube: 64 MB).  SIZE is
 # the target disk in MB (default 2048).  TIMEOUT is in seconds for the
-# install (default 6 hours).  Leaves the installed disk in
-# out/installer-test/target.img, logs in out/installer-test/.
+# install (default 6 hours).  RUN= as for run-previous.sh.  Leaves the
+# installed disk in out/installer-test/target.img, logs in
+# out/installer-test/.
+#
+# The install is timed by the host's clock: the installer's syslog goes to
+# the host over UDP (log_host=10.0.2.2), and install-timeline.py stamps it
+# and the serial console into out/installer-test/timeline/, with the
+# guest's CPU use every 30 s (test-preseed.cfg's early_command), and
+# writes the phases to out/installer-test/phases.txt.
 #
 # usage: [MEDIA=net|disk] [MACHINE=...] test-installer.sh
 set -e
@@ -22,13 +29,16 @@ top=$(cd "$(dirname "$0")/.." && pwd)
 inst=$top/out/installer
 work=$inst/build
 test=$top/out/installer-test
+run=$top/${RUN:-out}
 media=${MEDIA:-net}
 size=${SIZE:-2048}
 timeout=${TIMEOUT:-21600}
-cmdline="console=ttyPZ0,9600 priority=critical"
+# a free UDP port on the host for the installer's syslog
+logport=$(python3 -c 'import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+cmdline="console=ttyPZ0,9600 priority=critical log_host=10.0.2.2 log_port=$logport"
 
 [ -f "$work/initrd.gz" ] || { echo "no installer: run build-installer.sh" >&2; exit 1; }
-if pid=$(cat "$top/out/previous.pid" 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
+if pid=$(cat "$run/previous.pid" 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
 	echo "Previous is running (PID $pid): stop it first" >&2
 	exit 1
 fi
@@ -74,14 +84,14 @@ esac
 
 wait_for() {	# pattern seconds
 	t=0
-	while ! grep -qaE "$1" "$top/out/serial-a.log" 2>/dev/null; do
+	while ! grep -qaE "$1" "$run/serial-a.log" 2>/dev/null; do
 		if [ $t -ge $2 ]; then
 			echo "timed out after $2 s waiting for: $1" >&2
 			return 1
 		fi
 		if [ $((t % 600)) = 0 ]; then
 			"$top/scripts/screenshot.sh" "$test/screen-$t.png" > /dev/null 2>&1 || true
-			echo "  $(date +%H:%M) $(tr -c '[:print:]\n' ' ' < "$top/out/serial-a.log" |
+			echo "  $(date +%H:%M) $(tr -c '[:print:]\n' ' ' < "$run/serial-a.log" |
 				grep -aoE '(Installing|Configuring|Unpacking|Retrieving|Validating|Extracting|Partitioning|Setting up|Downloading|Running)[^ ]*( [^ ]+){0,4}' |
 				tail -1)"
 		fi
@@ -90,19 +100,44 @@ wait_for() {	# pattern seconds
 	done
 }
 
+# Start Previous and wait until it runs.  The serial log is emptied first:
+# run-previous.sh empties it too, but only after checking the disks with
+# lsof, which can take longer than the wait on a busy host, and a log
+# still ending in the last run's "reboot: Power down" ends the install at
+# once.
 start() {
+	: > "$run/serial-a.log"
 	nohup env "$@" NFSROOT="$test/nfsroot" "$top/scripts/run-previous.sh" \
 		> "$test/previous-stdout.log" 2>&1 &
+	starter=$!
+	i=0
+	until [ "$(cat "$run/previous.pid" 2>/dev/null)" = $starter ]; do
+		if ! kill -0 $starter 2>/dev/null || [ $i -ge 120 ]; then
+			echo "Previous didn't start:" >&2
+			cat "$test/previous-stdout.log" >&2
+			exit 1
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
 	sleep 5
 }
 
-echo "Installing ($media, ${MACHINE:-cube}${CPU:+, $CPU}): started $(date +%H:%M)"
-start "$@"
+echo "Installing ($media, ${MACHINE:-cube}${CPU:+, $CPU}${FAST:+, FAST=$FAST}): started $(date +%H:%M)"
 t0=$(date +%s)
+start "$@"
+python3 "$top/scripts/install-timeline.py" record --serial "$run/serial-a.log" \
+	--port $logport --out "$test/timeline" --t0 $t0 &
+recorder=$!
+trap 'kill $recorder 2>/dev/null || true' EXIT
 wait_for "reboot: Power down|Kernel panic" $timeout || {
-	cp "$top/out/serial-a.log" "$test/install-serial.log"; exit 1; }
-cp "$top/out/serial-a.log" "$test/install-serial.log"
+	cp "$run/serial-a.log" "$test/install-serial.log"; exit 1; }
+cp "$run/serial-a.log" "$test/install-serial.log"
 echo "Install finished in $((($(date +%s) - t0) / 60)) minutes"
+sleep 2
+kill $recorder 2>/dev/null || true
+python3 "$top/scripts/install-timeline.py" report "$test/timeline" > "$test/phases.txt" || true
+cat "$test/phases.txt"
 "$top/scripts/stop-previous.sh"
 grep -qa "Kernel panic" "$test/install-serial.log" && { echo "kernel panic" >&2; exit 1; }
 
@@ -110,7 +145,7 @@ echo "Booting the installed disk"
 sleep 5
 start BOOT=disk DISK="$test/target.img"
 wait_for "login:|Kernel panic" 3600 || exit 1
-cp "$top/out/serial-a.log" "$test/boot-serial.log"
+cp "$run/serial-a.log" "$test/boot-serial.log"
 python3 "$top/scripts/serial-run.py" --login --timeout 900 \
 	"uname -a" "cat /proc/cmdline" "df -h /" "swapon --show" \
 	"ip -4 -br addr" "systemctl is-system-running" "systemctl --failed" \

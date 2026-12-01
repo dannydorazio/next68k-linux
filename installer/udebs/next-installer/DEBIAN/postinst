@@ -49,6 +49,9 @@ db_get next-installer/cmdline
 echo "$RET" > /target/etc/kernel/cmdline
 log "command line: $RET"
 
+# 05next-apt's setting for the install only
+rm -f /target/etc/apt/apt.conf.d/00next-installer-search
+
 db_progress START 0 2 next-installer/progress/title
 db_progress INFO next-installer/progress/kernel
 deb=$(ls $NEXT_LIB/linux-image-*.deb)

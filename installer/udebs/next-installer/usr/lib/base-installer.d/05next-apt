@@ -1,0 +1,35 @@
+#!/bin/sh
+# apt for the NeXT, set up right after debootstrap, before base-installer's
+# first apt-get update:
+#
+# - Give apt back the whole package index, which next-installer's
+#   debootstrap script (/usr/lib/next-installer/debootstrap) set aside
+#   while debootstrap worked on copies with only the fields it reads.  As
+#   long as the archive hasn't changed since, apt then needn't download it
+#   again.
+# - Have apt download package indexes compressed with gzip rather than xz,
+#   as the debootstrap script does: the 68040 checks and unpacks the 82 MB
+#   index from gzip in a fifth less time.  This stays on the new system.
+# - Have apt-cache search look at package names only while the system is
+#   installed: base-installer looks for kernels with it (to install none),
+#   and it would read every package's description from the 82 MB index,
+#   ten minutes on the 68040.  next-installer takes this out again.
+set -e
+
+for f in /target/var/lib/apt/lists/*_Packages.next-full; do
+	[ -f "$f" ] || continue
+	mv "$f" "${f%.next-full}"
+done
+rm -f /target/var/lib/apt/lists/*_Packages.next-deps
+
+mkdir -p /target/etc/apt/apt.conf.d
+cat > /target/etc/apt/apt.conf.d/50next-gzip-indexes <<'END'
+// Written by the NeXT's Debian installer: download package indexes
+// compressed with gzip, which a 25 MHz 68040 unpacks faster than xz
+// (82 MB for Debian Ports' m68k index).
+Acquire::CompressionTypes::Order { "gz"; };
+END
+cat > /target/etc/apt/apt.conf.d/00next-installer-search <<'END'
+// Only while the NeXT's Debian installer runs: next-installer removes it.
+APT::Cache::NamesOnly "true";
+END

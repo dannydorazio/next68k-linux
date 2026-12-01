@@ -1,0 +1,12 @@
+#!/bin/sh
+# apt-setup checks every line of sources.list with an apt-get update of its
+# own, and each of those rebuilt apt's cache from the 82 MB package index
+# when only a later apt-get install needs it: a quarter of an hour each on
+# a 25 MHz 68040.  So while apt-setup runs (it gives apt
+# APT_CONFIG=/etc/apt/apt.conf.new), apt-get update leaves the cache alone;
+# 99next-nocache takes the setting out again before apt-setup saves
+# apt.conf.new as apt.conf: with it, apt-get install would use the cache
+# as it is, out of date or not.  Writes no sources.list lines.
+set -e
+
+echo 'pkgCacheFile::Generate "false"; // next-nocache' >> "$ROOT/etc/apt/apt.conf.new"

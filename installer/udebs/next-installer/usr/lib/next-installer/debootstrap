@@ -1,0 +1,96 @@
+# shellcheck shell=sh
+# debootstrap's script for the NeXT (base-installer/debootstrap_script in
+# preseed.cfg): Debian's own for sid, with its work on the package index
+# made cheaper for a 25 MHz 68040 with 64 MB.  debootstrap reads the 82 MB
+# Packages file once for every step of resolving dependencies, about 40
+# times in all (most of them for the packages' pre-dependencies, while it
+# unpacks the base system), at several minutes each: about 6 of the 14
+# hours a whole install took.  This script:
+#
+# - downloads Packages.gz (22 MB) instead of Packages.xz (16 MB): checking
+#   and unpacking it takes a fifth less time (990 against 1,220 seconds in
+#   Previous);
+# - has debootstrap work on copies with only the fields it reads, made in
+#   one pass by pkgfilter (from next68k-linux's installer/pkgfilter.c):
+#   Packages itself with what downloading and unpacking need (a third of
+#   the size), and Packages.next-deps with what resolving dependencies
+#   needs (an eighth), which it gives pkgdetails for that.  The whole file
+#   is kept as Packages.next-full, and next-installer's base-installer hook
+#   (05next-apt) gives it back to apt once debootstrap is done.
+
+. "$DEBOOTSTRAP_DIR/scripts/sid"
+
+next_in_path () {	# debootstrap's in_path
+	local OLD_IFS="$IFS"
+	local dir
+	IFS=":"
+	for dir in $PATH; do
+		if [ -x "$dir/$1" ]; then
+			IFS="$OLD_IFS"
+			return 0
+		fi
+	done
+	IFS="$OLD_IFS"
+	return 1
+}
+
+next_download_indices () {
+	local f
+	in_path () {
+		case $1 in
+		unxz|bunzip2)
+			return 1 ;;
+		esac
+		next_in_path "$1"
+	}
+	download_release_indices "$@"
+	in_path () {
+		next_in_path "$1"
+	}
+	for f in "$TARGET/$APTSTATE"/lists/*_Packages; do
+		[ -f "$f" ] || continue
+		mv "$f" "$f.next-full"
+		if ! /usr/lib/next-installer/pkgfilter "$f.next-deps" \
+			< "$f.next-full" > "$f"; then
+			rm -f "$f.next-deps"
+			mv "$f.next-full" "$f"
+		fi
+	done
+}
+DOWNLOAD_INDICES=next_download_indices
+export DOWNLOAD_INDICES
+
+# pkgdetails, given Packages.next-deps for resolving dependencies (GETDEPS,
+# FIELD, PKGS REAL), when there is one
+NEXT_PKGDETAILS=$PKGDETAILS
+next_pkgdetails () {
+	local f
+	case "$1 ${2-}" in
+	"GETDEPS "*)
+		f=$2 ;;
+	"FIELD "*)
+		f=${4-} ;;
+	"PKGS REAL")
+		f=${3-} ;;
+	*)
+		"$NEXT_PKGDETAILS" "$@"
+		return ;;
+	esac
+	if [ -z "$f" ] || [ ! -f "$f.next-deps" ]; then
+		"$NEXT_PKGDETAILS" "$@"
+		return
+	fi
+	case $1 in
+	GETDEPS)
+		shift 2
+		"$NEXT_PKGDETAILS" GETDEPS "$f.next-deps" "$@" ;;
+	FIELD)
+		local field="$2" mirror="$3"
+		shift 4
+		"$NEXT_PKGDETAILS" FIELD "$field" "$mirror" "$f.next-deps" "$@" ;;
+	PKGS)
+		shift 3
+		"$NEXT_PKGDETAILS" PKGS REAL "$f.next-deps" "$@" ;;
+	esac
+}
+PKGDETAILS=next_pkgdetails

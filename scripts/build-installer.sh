@@ -28,11 +28,17 @@
 # image) does the building; the kernel builds in the Docker volume
 # next68k-installer.
 #
+# KERNEL=DIR takes the kernel package and vmlinux from DIR instead of
+# building them (linux-image-*.deb and vmlinux, as a build leaves them in
+# out/installer/build/kernel; copy them elsewhere first): for an installer
+# around a kernel already built and tested, or while the kernel tree
+# doesn't build.  The loader still builds with the kernel tree's headers.
+#
 # CMDLINE sets the installer kernel's command line (default
 # "console=ttyPZ0,9600 console=tty0": the installer runs on the screen,
 # with the kernel's messages on the serial port too).
 #
-# usage: [FROM=github|local] build-installer.sh
+# usage: [FROM=github|local] [KERNEL=DIR] build-installer.sh
 set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -102,20 +108,37 @@ local)
 	;;
 esac
 
-echo "Building the kernel package"
-rm -rf "$work/kernel"
-mkdir -p "$work/kernel"
-docker run --rm $linux_mount -v "$work":/out -w $linux_src next68k-build sh -ec "
-	mk='make O=$kbuild ARCH=m68k CROSS_COMPILE=m68k-linux-gnu- -j$jobs'
-	\$mk next_defconfig
-	rm -f /v/linux-image-*.deb /v/linux-*.buildinfo /v/linux-*.changes \
-		/v/linux-libc-dev*.deb /v/linux-headers-*.deb
-	\$mk DPKG_FLAGS=-d KDEB_CHANGELOG_DIST=unstable bindeb-pkg > /v/kbuild.log 2>&1 ||
-		{ tail -40 /v/kbuild.log; exit 1; }
-	cp /v/linux-image-*.deb /out/kernel/
-	cp $kbuild/vmlinux /out/kernel/
-	cp $kbuild/include/config/kernel.release /out/kernel/release
-	"
+if [ "$KERNEL" ]; then
+	kdir=$(cd "$KERNEL" && pwd)
+	kdeb=$(ls "$kdir"/linux-image-*.deb)
+	[ -f "$kdir/vmlinux" ] && [ -f "$kdeb" ] ||
+		{ echo "KERNEL=$KERNEL needs linux-image-*.deb and vmlinux" >&2; exit 1; }
+	echo "Taking the kernel from $kdir"
+	if [ "$kdir" != "$work/kernel" ]; then
+		rm -rf "$work/kernel"
+		mkdir -p "$work/kernel"
+		cp "$kdeb" "$kdir/vmlinux" "$work/kernel/"
+	fi
+	# linux-image-RELEASE_VERSION_m68k.deb
+	r=${kdeb##*/linux-image-}
+	echo "${r%%_*}" > "$work/kernel/release"
+	linux_desc="$linux_desc (kernel from $kdir, not built)"
+else
+	echo "Building the kernel package"
+	rm -rf "$work/kernel"
+	mkdir -p "$work/kernel"
+	docker run --rm $linux_mount -v "$work":/out -w $linux_src next68k-build sh -ec "
+		mk='make O=$kbuild ARCH=m68k CROSS_COMPILE=m68k-linux-gnu- -j$jobs'
+		\$mk next_defconfig
+		rm -f /v/linux-image-*.deb /v/linux-*.buildinfo /v/linux-*.changes \
+			/v/linux-libc-dev*.deb /v/linux-headers-*.deb
+		\$mk DPKG_FLAGS=-d KDEB_CHANGELOG_DIST=unstable bindeb-pkg > /v/kbuild.log 2>&1 ||
+			{ tail -40 /v/kbuild.log; exit 1; }
+		cp /v/linux-image-*.deb /out/kernel/
+		cp $kbuild/vmlinux /out/kernel/
+		cp $kbuild/include/config/kernel.release /out/kernel/release
+		"
+fi
 deb=$(ls "$work"/kernel/linux-image-*.deb)
 echo "  $(basename "$deb")"
 
@@ -127,6 +150,8 @@ docker run --rm $linux_mount -v "$tree":/tree -v "$work":/out next68k-build sh -
 	cp /tree/loader/loader.elf /tree/loader/loader.bin /tree/loader/mkimage.py /out/
 	m68k-linux-gnu-gcc -O2 -Wall -o /out/nextlabel /tree/installer/nextlabel.c
 	m68k-linux-gnu-strip /out/nextlabel
+	m68k-linux-gnu-gcc -O2 -Wall -o /out/pkgfilter /tree/installer/pkgfilter.c
+	m68k-linux-gnu-strip /out/pkgfilter
 
 	rm -rf /out/udebs-src /out/udebs
 	mkdir -p /out/udebs
@@ -139,24 +164,15 @@ docker run --rm $linux_mount -v "$tree":/tree -v "$work":/out next68k-build sh -
 	cp /out/nextlabel \$part/usr/bin/
 	lib=/out/udebs-src/next-installer/usr/lib/next-installer
 	mkdir -p \$lib/target
+	cp /out/pkgfilter \$lib/
 	cp /out/kernel/linux-image-*.deb \$lib/
-	# The settings from debian-root/ for any NeXT; the installer writes
-	# fstab, hostname, hosts, resolv.conf and the kernel command line
-	# itself.
-	cd /tree/debian-root
-	for f in etc/kernel/postinst.d/zz-next-boot \
-		etc/udev/udev.conf.d/next.conf \
-		etc/systemd/system.conf.d/next.conf \
-		etc/systemd/system/next-early-swap.service \
-		etc/systemd/network/20-wired.network \
-		etc/systemd/system/systemd-modules-load.service.d/next.conf \
-		etc/systemd/system/systemd-journal-flush.service.d/next.conf \
-		etc/X11/xorg.conf.d/20-next.conf \
-		etc/X11/Xresources/xterm-next \
-		etc/xdg/fastfetch/config.jsonc; do
-		mkdir -p \$lib/target/\$(dirname \$f)
-		cp -p \$f \$lib/target/\$f
-	done
+	# The settings from debian-root/ for any NeXT, symbolic links (the
+	# units masked through /dev/null) as links: all of it but fstab,
+	# hostname, hosts, resolv.conf and the kernel command line, which the
+	# installer writes itself.
+	cp -a /tree/debian-root/. \$lib/target/
+	rm -f \$lib/target/etc/fstab \$lib/target/etc/hostname \$lib/target/etc/hosts \
+		\$lib/target/etc/resolv.conf \$lib/target/etc/kernel/cmdline
 
 	for d in /out/udebs-src/*; do
 		dpkg-deb --root-owner-group -Zxz -b \$d \

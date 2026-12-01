@@ -1,0 +1,11 @@
+#!/bin/sh
+# Take 02next-nocache's setting out of apt.conf.new before apt-setup saves
+# it as the new system's apt.conf.  Writes no sources.list lines.
+set -e
+
+f=$ROOT/etc/apt/apt.conf.new
+if [ -f "$f" ]; then
+	grep -v '// next-nocache$' "$f" > "$f.next" || true
+	cat "$f.next" > "$f"
+	rm -f "$f.next"
+fi
