@@ -31,12 +31,13 @@ branch of https://github.com/dannydorazio/linux (`arch/m68k/next/`,
 | `scripts/build-kernel-deb.sh` | Packages the kernel as `out/debs/linux-image-*.deb` (`make bindeb-pkg`) |
 | `scripts/build-debian.sh` | Builds `out/debian-root.img`: Debian m68k (Debian Ports, unstable) as ext4, with `debian-root/`, the kernel package, the packages in `debian-packages`, and apt's package lists and caches |
 | `debian-packages` | Extra packages for the Debian image, installed on the host (much faster than apt on the NeXT) |
-| `debian-root/` | Files laid over the Debian root: hostname, fstab (root and swap), DHCP for eth0, resolv.conf, a longer systemd device timeout, a fastfetch config showing the NeXT hardware, and a kernel hook (`etc/kernel/postinst.d/zz-next-boot`) that copies each installed kernel into the boot partition with the command line in `etc/kernel/cmdline` |
+| `debian-root/` | Files laid over the Debian root: hostname, fstab (root and swap), DHCP for eth0, resolv.conf, a longer systemd device timeout, what keeps the boot short (masks for units, generators, udev rules and timers that do nothing on a NeXT, udev's coldplug limited to the devices that matter, a 16 MB journal, X started after the text logins, dpkg excludes for udev's hardware database), a fastfetch config showing the NeXT hardware, and a kernel hook (`etc/kernel/postinst.d/zz-next-boot`) that copies each installed kernel into the boot partition with the command line in `etc/kernel/cmdline` |
 | `scripts/build-image.sh` | Builds the loader and writes the netboot image `out/nfsroot/private/tftpboot/boot` (with the initramfs if built), and the boot block `out/bootblock` |
 | `scripts/build-installer.sh` | Builds the Debian installer for the NeXT into `out/installer/` (see Debian installer below), from GitHub or (`FROM=local`) the local trees |
 | `scripts/test-installer.sh` | Runs a whole unattended install in Previous onto a blank disk in `out/installer-test/`, then boots it and logs in |
-| `installer/` | The installer's parts: the udeb list and `mkinitrd.py` that assembles them, `preseed.cfg`, the NeXT components (`udebs/`), `nextlabel.c`, and the README handed on with it |
-| `scripts/run-previous.sh` | Netboots that image in Previous (`BOOT=disk` boots from the disk instead, `BOOT=rom` stops at the ROM monitor, `NET=0` unplugs the Ethernet cable, `DISK=`/`DISK2=`/`NFSROOT=` use other disk images and netboot directories); serial port A (`ttyPZ0`) is the pseudo terminal `out/ttyA`, logged to `out/serial-a.log`, and port B (`ttyPZ1`) is `out/ttyB`, logged to `out/serial-b.log` |
+| `scripts/install-timeline.py` | Records an install's syslog and serial console by the host's clock and breaks it into phases (used by `test-installer.sh`) |
+| `installer/` | The installer's parts: the udeb list and `mkinitrd.py` that assembles them, `preseed.cfg`, the NeXT components (`udebs/`), `nextlabel.c`, `pkgfilter.c`, and the README handed on with it |
+| `scripts/run-previous.sh` | Netboots that image in Previous (`BOOT=disk` boots from the disk instead, `BOOT=rom` stops at the ROM monitor, `NET=0` unplugs the Ethernet cable, `DISK=`/`DISK2=`/`NFSROOT=` use other disk images and netboot directories); serial port A (`ttyPZ0`) is the pseudo terminal `out/ttyA`, logged to `out/serial-a.log`, and port B (`ttyPZ1`) is `out/ttyB`, logged to `out/serial-b.log`. `RUN=out/NAME` keeps all of that, the PID and Previous's settings in that directory instead, so that several can run at once, each on its own disk image; the scripts that talk to Previous take the same `RUN=` |
 | `scripts/stop-previous.sh` | Stops that Previous (SIGKILL if SIGTERM doesn't do it within 10 s) and checks nothing still has its disk images open; `run-previous.sh` refuses to start while something does |
 | `scripts/screenshot.sh` | Saves the emulated screen to `out/screen.png` (or the file given): Previous writes it on SIGHUP, so it works while the Mac's display is locked |
 | `scripts/input.sh` | Types on the emulated NeXT keyboard or moves its mouse (`'type root\n'`, `'key 16'`, `'move 10 -5'`, `'button left down'`): Previous reads the commands from the FIFO `out/input` |
@@ -162,7 +163,8 @@ packages are the exception: install those on the NeXT (`dpkg -i`), whose
 hook writes the boot partition.
 
 The screen shows a login prompt too (`getty@tty1`), then xdm's graphical
-login on vt7 once X has started (a few minutes at 33 MHz), which starts
+login on vt7 once X has started (a few minutes at 33 MHz; xdm starts after
+the text logins, so that X doesn't hold up the serial one), which starts
 WindowMaker (root, "next"); the NeXT keyboard
 and mouse work: type into Previous's window, or use `scripts/input.sh`
 when there is no window to type into. Add `console=tty0` before `console=ttyPZ0,9600` to get kernel
@@ -210,9 +212,16 @@ to `/usr/local/bin`, and start them in the X session (`wmoiia &`, `wmaapl
 started" to keep them. Their sources stay in that repository: wmoiia's
 sprite comes from a photo of someone's cat.
 
-At real speed (`FAST=0`), a first boot takes about 7 minutes to `login:`,
-and logging in another minute and a half; with the default fast-forward,
-about 1½ minutes in all.
+At real speed (`FAST=0`), a boot takes about 5 minutes to `login:` on the
+NeXTcube, and logging in 15 to 30 seconds (it used to be 6½ minutes and
+then up to 5 more); with the default fast-forward, about 1½ minutes in
+all. The images keep systemd's and the kernel's messages on the serial
+console, which is how we debug them. On a real NeXT, where Previous's
+instant serial output becomes 9600 baud (a boot prints about 46 KB, some
+48 seconds, the kernel's part with interrupts off), `quiet
+systemd.show_status=error` in `/etc/kernel/cmdline` (written to the boot
+partition with the next kernel, or by running `zz-next-boot` by hand)
+leaves only errors.
 `sysrq_always_enabled` on the command line lets `scripts/sysrq.sh` work after
 systemd has started. `systemd.debug_shell=/dev/ttyPZ1` puts a root shell on
 the second serial port (`serial-run.py --port b`) while the login stays on
@@ -266,8 +275,26 @@ Debian's kernels don't support the NeXT:
 - `next-installer` ("Install the kernel and make the disk bootable")
   writes `/etc/kernel/cmdline` and installs our kernel package, whose
   `zz-next-boot` hook writes the boot partition. Before that, its
-  post-base-installer hook copies the NeXT settings from `debian-root/` and
-  sets up passwords, login and early swap as `build-debian.sh` does.
+  post-base-installer hook copies the NeXT settings from `debian-root/` (all
+  of it, masks included, but fstab, hostname, hosts, resolv.conf and the
+  kernel command line, which the installer writes) and sets up passwords,
+  login, networkd and early swap as `build-debian.sh` does.
+
+The two components also make the install cheaper for a 25 MHz 68040,
+without changing what gets installed or asked: it takes about 8 hours at
+a real 68040's speed (about 1½ hours in Previous at `FAST=8`), where it
+took 14 before. debootstrap runs with its
+own script (`/usr/lib/next-installer/debootstrap`), which fetches the
+package index as gzip rather than xz and has debootstrap resolve
+dependencies on copies of the 82 MB index cut down to the fields it reads
+(`installer/pkgfilter.c`): debootstrap reads it about 40 times. dpkg
+doesn't sync every file it unpacks (`force-unsafe-io`), and leaves out
+what `debian-root/etc/dpkg/dpkg.cfg.d/` excludes, from the start rather
+than only after debootstrap; apt fetches indexes as gzip
+(`/etc/apt/apt.conf.d/50next-gzip-indexes`, which stays); apt-setup's
+checks of each `sources.list` line don't rebuild apt's cache
+(`apt-setup/generators/02next-nocache`); and base-installer's search for
+kernels looks at names only.
 
 `installer/preseed.cfg` answers what every NeXT install needs (Debian
 Ports' mirror, no kernel from the archive, networkd); the rest is asked
@@ -282,7 +309,16 @@ question answered (`installer/test-preseed.cfg`) and then boots the result
 and logs in. It uses only `out/installer-test/`: a blank target disk and
 its own netboot directory (`run-previous.sh`'s `DISK=`, `DISK2=` and
 `NFSROOT=`). `MEDIA=disk` starts the installer from a copy of
-`installer.img` instead.
+`installer.img` instead. It times the install by the host's clock: the
+installer sends its syslog to the host (`log_host=10.0.2.2`), the test
+answers add the guest's CPU use every 30 s, and
+`scripts/install-timeline.py` writes the phases, in host and emulated
+seconds, to `out/installer-test/phases.txt`.
+
+`KERNEL=DIR` makes `build-installer.sh` take the kernel package and
+`vmlinux` from DIR instead of building them (copy them from
+`out/installer/build/kernel/`), to rebuild the installer around a kernel
+already tested, or while `../linux` doesn't build.
 
 ## Network
 

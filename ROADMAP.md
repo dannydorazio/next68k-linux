@@ -7,8 +7,17 @@ work upstream.
 Kernel work lives on the `next68k` branch of `../linux` (uncommitted so far);
 tooling in this directory; emulator patches in `previous/`.
 
-## Where things stand (2026-11-12)
+## Where things stand (2026-11-17)
 
+- Performance (Done, step 23): the audit in
+  `docs/performance-audit.md`, then a first round of fixes. The image
+  reaches the serial `login:` in 290 s instead of 397 and logs in in
+  11–15 s instead of a minute; the kernel, now built with `-O2`, boots
+  Debian 13% faster with 15–38% cheaper page faults, reads, pipes, forks
+  and system calls; an install takes 8 hours at a real 68040's speed
+  instead of 14 (90 minutes instead of 160 in Previous at `FAST=8`). Open
+  decisions: IPv6 off, password hashing rounds, journal on disk or in
+  memory, a prebuilt base system for the installer.
 - Part 1, steps 1–5: done. Step 6: done except the overnight soak, which
   is postponed (run `scripts/soak-server.sh` on the host and
   `tests/soak.sh` on the NeXT, at `FAST=0`).
@@ -99,9 +108,14 @@ delete it here.
   so Debian's ifupdown can't get a DHCP lease on the NeXT; the installer
   and the image use systemd-networkd instead. Whether the filter lacks an
   m68k syscall or our kernel answers wrongly is unknown. Step 22.
-- **The installer takes over two hours** on a 64 MB 25 MHz NeXTcube in
-  Previous (`FAST=8`), most of it debootstrap and apt on the 68040, which
-  runs without d-i's later `force-unsafe-io`. Step 22.
+- **GCC 14's `fold-mem-offsets` pass miscompiles `lib/maple_tree.c`**
+  at `-O2` on m68k; `arch/m68k/Makefile` turns it off for GCC 14 (step
+  23). Not reported to GCC, and the workaround isn't upstream.
+- **Synchronous SCSI transfers** stay off: Previous doesn't emulate them.
+  Direct DMA to aligned buffers (step 23) is untested on real hardware.
+- **The installer takes 8 hours** at a real 25 MHz 68040's speed (90
+  minutes in Previous at `FAST=8`), still mostly debootstrap's passes over
+  the 82 MB package index and apt rebuilding its cache. Step 23.
 - **NeXTdimension's X driver, what the i860 doesn't do yet** (step 20):
   core (non-Render) text and images go through the CPU: the 68040 copies
   a 256x256 image in 116 ms, most of it sending it to X. Render beyond
@@ -1211,6 +1225,112 @@ checkout as they are.
   on GitHub until this step is pushed.
 - **Not tested:** real hardware; a whole install driven from the screen
   (only its first questions); machines other than the 64 MB NeXTcube.
+
+### 23. Performance
+
+`docs/performance-audit.md` measured where a boot, everyday use and an
+install go on the emulated NeXTcube (`FAST=0`) and listed 26 findings;
+three agents then fixed what was known and profiled the rest, each with
+its own Previous (`RUN=`, below). Full write-ups: `out/perf-results/`
+(`image.md`, `kernel.md`, `installer.md`); raw data `out/perf/`. Nothing
+is committed yet.
+
+- **Running several Previous at once:** `RUN=out/NAME` gives a Previous
+  its own serial ports, logs, PID, input FIFO and settings; every script
+  that talks to Previous takes it. `update-disk.sh` now refuses only while
+  `out/disk.img` itself is open.
+- **The image** (`debian-root/`, `build-debian.sh`), measured on
+  `out/disk.img` against a boot of the image as audited (kept read-only as
+  `out/disk-baseline.img`):
+  - Serial `login:` 397 → 290 s; unit loading 57 → 34 s; udevd's CPU
+    4 min 27 s → 38 s; disk read during boot 254 → 71 MB; journal 167 →
+    8 MB (capped at 16 MB, still on disk).
+  - 42 units and 6 generators masked (links to `/dev/null`), the apt,
+    dpkg-db-backup, e2scrub and fstrim timers masked; networkd no longer
+    starts hostnamed at each lease (`UseHostname=no`).
+  - Coldplug triggers about 20 devices (the serial ports first, then
+    block, net, input, drm, graphics, rtc) instead of about 250, mostly
+    virtual consoles; 29 udev rule files masked; the 14 MB `hwdb.bin`
+    removed and kept out by a dpkg exclude. udevd itself was fine: about
+    half a second per event, 250 events, at boot under full load.
+  - xdm starts after the gettys and `multi-user.target`; the graphical
+    login still comes up by itself (logged in with the emulated keyboard,
+    WindowMaker, mouse).
+  - Login 61 → 11–15 s: pam_unix's `unix_chkpwd` hashed the password
+    twice at 28 s each, once for an empty one because of `nullok`.
+    `nullok` is gone and SHA-512 uses 1000 rounds (13.9 → 3 s of CPU).
+    Found by watching `ps` from the second serial port; the SysRq sampler
+    pointed only at libpam.
+  - systemd's `/etc/profile.d` OSC hook removed (tmpfiles, so it stays
+    removed after upgrades).
+- **The kernel** (`../linux`), measured with `out/perf/pbench*.c` and
+  boots of clones of a prepared image, two baseline boots agreeing to
+  0.1 s: `Startup finished` 408 → 354 s (384 s at `-Os`); serial
+  `login:` 348 → 288 s; anonymous page fault 447 → 278 µs; pipe round
+  trip 1142 → 815 µs; `vfork` and exec 95 → 75 ms; uncached 16 MB read
+  15.6 → 12.7 s. The kernel is 1.1 MB bigger and leaves 1 MB less memory
+  available (at `-Os` it was 300 KB smaller than before).
+  - `-O2` instead of `-Os` (the defconfig no longer sets
+    `CC_OPTIMIZE_FOR_SIZE`): 8% off `Startup finished` and 4–24% off
+    the kernel paths on its own, for 1.35 MB of memory. GCC 14 at `-O2`
+    miscompiles `lib/maple_tree.c`: a udev worker looped forever in
+    `mas_wr_store_entry()`, and the kernel's maple tree self-test
+    (`CONFIG_TEST_MAPLE_TREE`) never finishes in QEMU's m68k virt
+    machine (`out/perf/kernel/qmt.sh`, a minute). The cause is GCC 14's
+    new `fold-mem-offsets` pass: Debian's 14.2 and kernel.org's 14.4
+    fail, 13.5, 15.3 and 16.2 pass all 3,809,889 tests
+    (`out/gcc/run.sh`), as does 14.2 with `-fno-fold-mem-offsets`, which
+    `arch/m68k/Makefile` now adds for GCC 14 only. Debian has disabled
+    the pass on m68k before (Debian bug #1107416).
+  - `next_defconfig`: `INIT_STACK_ALL_ZERO`, `SLUB_DEBUG` and
+    `DEBUG_MISC` off; io_uring, kyber, unused decompressors, wireless,
+    HID, USB, PTP/PPS, hwmon, hw_random, the firmware loader and virtio
+    off. Kept: SysRq, early printk, kallsyms, the lockup detectors (the
+    soft lockup detector caught the `-O2` hang), BPF, seccomp, cgroups,
+    NFS. IPv6 is still on; the image doesn't need it.
+  - `copy_page`/`clear_page` use `move16` on the 68040 and 68060, chosen
+    at run time, so one kernel still serves all three CPUs; `clear_page`
+    was a fifth of a page fault.
+  - `get_thread_area` (glibc calls it for every thread-local access,
+    errno included: 5.6 million calls by the login prompt, about 7% of the
+    boot's CPU) returns from the top of `system_call` unless the task is
+    traced or under seccomp: 8.3 → 5.65 µs on the 68040, 2.04 µs on the
+    68060.
+  - `next_esp`: DMA straight to and from buffers that start on 16 bytes,
+    the bounce buffer for the rest, and segments up to 64 KB instead of a
+    page. On the way: m68k's `paging_init()` set `min_low_pfn` to the end
+    of the kernel, so DMA mapping refused freed init memory; `next/config.c`
+    now sets it as the virt machine does.
+  - Profiled and left: context switches (the scheduler and its load
+    tracking), fork and exit (unmapping and freeing pages); the 68040 cache
+    and TLB flushes aren't hot.
+  - Tested: integrity of SCSI reads and writes (md5 of every chunk of a
+    random disk, direct, buffered and misaligned SG_IO, an ext4 copy and
+    fsck) on the cube, cube030 and turbo; TLS with four threads and strace
+    on the 68030, 68040 and 68060; full boots on the cube. The `-O2`
+    kernel: full boots on the cube, cube030 and turbo with a 68060, no
+    failed units and no lockups or oopses, and the maple tree self-test.
+- **The installer**, timed by `test-installer.sh` itself (syslog to the
+  host over UDP, `scripts/install-timeline.py`, guest CPU counters every
+  30 s): every phase is CPU-bound, so guest seconds are valid even at
+  `FAST=8`. 14.0 → 8.0 hours of guest time.
+  - debootstrap (71% of it) went through its own `base-installer`
+    script: the index as `.gz`, cut by `installer/pkgfilter.c` to the
+    fields debootstrap reads (27.7 MB) and a deps-only copy (10.8 MB); the
+    same 142 packages. 35,300 → 17,300 s.
+  - `force-unsafe-io` and debian-root's dpkg excludes are in place before
+    debootstrap (no hwdb compile: configuring the base 1,444 → 843 s; the
+    unsafe I/O itself changes nothing in Previous, whose disk has no write
+    latency).
+  - apt-setup's source checks no longer rebuild apt's cache (2,413 →
+    834 s); the kernel search looks at names only (674 → 183 s).
+  - `build-installer.sh` copies all of `debian-root/` with `cp -a` (the
+    masks stay links), and `40next-config` does what `build-debian.sh`
+    does; `KERNEL=DIR` reuses a built kernel.
+  - Tested: the final tree's installer, built by `build-installer.sh`:
+    the installed disk boots to a login with no failed units, 358 MB used.
+  - A prebuilt base system would save about 3½ hours more but needs 50–80
+    MB hosted outside the netboot image and goes stale; not built.
 
 ### Tooling
 

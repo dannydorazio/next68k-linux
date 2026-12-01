@@ -22,8 +22,10 @@ What you need
 - Ethernet with DHCP and a route to the Internet: the installer downloads
   Debian from http://deb.debian.org/debian-ports. With Previous, the
   built-in network does this.
-- Time. A NeXT is slow: allow several hours for an install on a 25 MHz
-  68040.
+- Time. A NeXT is slow: an install takes about 8 hours on a 25 MHz
+  68040 (as measured in Previous at the speed of a real one; with its
+  fast-forward, about 1 1/2 hours), most of it unpacking and setting up
+  Debian's packages.
 
 Files
 -----
@@ -90,6 +92,10 @@ On the new system
   writes it into the boot partition by itself. The kernel command line
   is in /etc/kernel/cmdline.
 - Logins and services are slow to start at 25 MHz. Give it time.
+- apt downloads package indexes compressed with gzip rather than xz
+  (/etc/apt/apt.conf.d/50next-gzip-indexes): the 68040 unpacks them
+  faster. "apt update" still takes a long time: Debian Ports' index for
+  m68k is 82 MB.
 - For X with WindowMaker:
       apt install xserver-xorg-core xserver-xorg-input-libinput xdm \
           wmaker xterm xfonts-base

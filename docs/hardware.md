@@ -64,7 +64,10 @@ Transfers are in 16-byte bursts.
 
 NCR 53C90 (68030) or 53C90A (68040), driven by the kernel's ESP core
 (`drivers/scsi/next_esp.c`). Whole 16-byte bursts go through the DMA
-channel and a bounce buffer; the rest is PIO. A DMA moves less than
+channel, straight to or from the buffer when it starts on a 16-byte
+boundary (block I/O always does) and otherwise through a bounce buffer;
+the rest is PIO. Previous wants the DMA's start on 4 bytes and its limit
+on 16 (`dma.c`), and a DMA may cross pages. A DMA moves less than
 64 KB, and commands are limited to that. The disks report no optimal
 transfer size, and larger commands would make the block layer read ahead
 8 MB.
