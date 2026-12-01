@@ -19,9 +19,9 @@ set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 run=$top/${RUN:-out}	# run-previous.sh's RUN
-pid=$(cat "$run/previous.pid" 2>/dev/null || true)
+pid=$("$top/scripts/previous-pid.sh" || true)
 
-if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || [ ! -p "$run/input" ]; then
+if [ -z "$pid" ] || [ ! -p "$run/input" ]; then
 	echo "Previous isn't running (scripts/run-previous.sh)" >&2
 	exit 1
 fi

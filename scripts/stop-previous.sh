@@ -10,9 +10,7 @@ set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 run=$top/${RUN:-out}
-pid=$(cat "$run/previous.pid" 2>/dev/null || true)
-
-if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+if pid=$("$top/scripts/previous-pid.sh"); then
 	kill "$pid"
 	i=0
 	while kill -0 "$pid" 2>/dev/null && [ $i -lt 10 ]; do

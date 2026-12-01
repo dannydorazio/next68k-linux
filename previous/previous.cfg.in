@@ -1,5 +1,5 @@
 # Previous configuration for booting Linux on a non-Turbo 68040 NeXT
-# (25 MHz).  run-previous.sh fills in @TOP@, the boot device (2 Ethernet,
+# (25 MHz).  run-previous.sh fills in @RUN@, the boot device (2 Ethernet,
 # 1 SCSI disk), whether the Ethernet cable is in, and the machine: a NeXTcube gets
 # all four 16 MB banks (64 MB); Previous only populates the first two on a
 # non-Turbo NeXTstation (32 MB).  The NeXTstation Color takes 8 MB SIMMs at
@@ -8,7 +8,7 @@
 # Computer has a 68882, the original NCR 53C90 and its own ROM.
 
 [Log]
-sLogFileName = @TOP@/out/previous.log
+sLogFileName = @RUN@/previous.log
 nTextLogLevel = 3
 nAlertDlgLogLevel = 1
 bConfirmQuit = FALSE

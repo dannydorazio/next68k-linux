@@ -147,7 +147,7 @@ for disk in "$disk0" $disk1; do
 done
 
 mkdir -p "$run" "$cfgdir" "$nfsroot/private/tftpboot"
-sed -e "s|@TOP@|$top|g" -e "s|@MACHINETYPE@|$machinetype|" -e "s|@NBIC@|$nbic|" \
+sed -e "s|@RUN@|$run|g" -e "s|@MACHINETYPE@|$machinetype|" -e "s|@NBIC@|$nbic|" \
 	-e "s|@COLOR@|$color|" -e "s|@BANK@|$bank|" \
 	-e "s|@BOOTDEV@|$bootdev|" -e "s|@ETHERNET@|$ethernet|" \
 	-e "s|@TURBO@|$turbo|" -e "s|@CPULEVEL@|$cpulevel|" \

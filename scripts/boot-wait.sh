@@ -19,14 +19,26 @@ while lsof "${DISK:-out/disk.img}" >/dev/null 2>&1 && [ $i -lt 30 ]; do
 	i=$((i + 1))
 done
 nohup ./scripts/run-previous.sh > "$run/previous-stdout.log" 2>&1 &
+starter=$!
+# Until run-previous.sh has checked the disks and written its PID (which
+# Previous keeps), previous.pid and serial-a.log are the last run's.
+i=0
+until [ "$(cat "$run/previous.pid" 2>/dev/null)" = $starter ]; do
+	if ! kill -0 $starter 2>/dev/null || [ $i -ge 120 ]; then
+		cat "$run/previous-stdout.log"
+		exit 1
+	fi
+	sleep 1
+	i=$((i + 1))
+done
 sleep 5
-if ! kill -0 "$(cat "$run/previous.pid")" 2>/dev/null; then
+if ! kill -0 $starter 2>/dev/null; then
 	cat "$run/previous-stdout.log"
 	exit 1
 fi
 
 t=0
-while [ $t -lt "${TIMEOUT:-600}" ]; do
+while [ $t -lt "${TIMEOUT:-600}" ] && kill -0 $starter 2>/dev/null; do
 	grep -qaE "login:|Kernel panic|Oops|^error|Unable to handle" \
 		"$run/serial-a.log" && break
 	sleep 5

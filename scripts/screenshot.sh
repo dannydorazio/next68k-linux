@@ -11,7 +11,8 @@ top=$(cd "$(dirname "$0")/.." && pwd)
 run=$top/${RUN:-out}	# run-previous.sh's RUN
 shot=$run/screen.png
 file=${1:-$shot}
-pid=$(cat "$run/previous.pid")
+pid=$("$top/scripts/previous-pid.sh") ||
+	{ echo "Previous isn't running (scripts/run-previous.sh)" >&2; exit 1; }
 
 rm -f "$shot"
 kill -HUP "$pid"

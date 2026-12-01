@@ -9,4 +9,6 @@ set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 run=$top/${RUN:-out}	# run-previous.sh's RUN
-kill -USR2 "$(cat "$run/previous.pid")"
+pid=$("$top/scripts/previous-pid.sh") ||
+	{ echo "Previous isn't running (scripts/run-previous.sh)" >&2; exit 1; }
+kill -USR2 "$pid"
