@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Attach the terminal to an emulated serial port (out/ttyA by default).
+"""Attach the terminal to an emulated serial port (out/ttyA by default;
+with RUN= in the environment as for run-previous.sh, $RUN/ttyA).
 
 Keys go to the NeXT, its output comes back.  Ctrl-] quits.
 """
@@ -15,7 +16,7 @@ ESCAPE = b"\x1d"  # Ctrl-]
 
 def main():
     top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(top, "out", "ttyA")
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(top, os.environ.get("RUN", "out"), "ttyA")
     try:
         port = os.open(path, os.O_RDWR | os.O_NOCTTY)
     except OSError as e:

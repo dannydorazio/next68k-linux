@@ -8,4 +8,5 @@
 set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
-kill -USR2 "$(cat "$top/out/previous.pid")"
+run=$top/${RUN:-out}	# run-previous.sh's RUN
+kill -USR2 "$(cat "$run/previous.pid")"

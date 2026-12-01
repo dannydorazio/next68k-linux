@@ -5,7 +5,7 @@ Waits for a shell prompt in out/serial-a.log, then types each command into
 out/ttyA and waits for the next prompt.  Prints the transcript.  --port b
 uses the second serial port (out/serial-b.log, out/ttyB) instead.  With
 --login, a "login:" prompt is answered as root with the Debian image's
-password first.
+password first.  RUN= in the environment as for run-previous.sh.
 
 usage: serial-run.py [--timeout SECONDS] [--port a|b] [--login] COMMAND...
 """
@@ -17,6 +17,7 @@ import sys
 import time
 
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RUN = os.environ.get("RUN", "out")  # run-previous.sh's RUN
 LOG = None
 TTY = None
 PROMPT = re.compile(rb"# $")
@@ -81,8 +82,8 @@ def main():
     args = ap.parse_args()
 
     global LOG, TTY
-    LOG = os.path.join(TOP, "out", "serial-%s.log" % args.port)
-    TTY = os.path.join(TOP, "out", "tty" + args.port.upper())
+    LOG = os.path.join(TOP, RUN, "serial-%s.log" % args.port)
+    TTY = os.path.join(TOP, RUN, "tty" + args.port.upper())
 
     if args.login and not PROMPT.search(log_text()):
         login(args.timeout * 3)

@@ -9,8 +9,9 @@
 set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
+run=$top/${RUN:-out}	# run-previous.sh's RUN
 [ $# -eq 1 ] || { echo "usage: sysrq.sh KEY" >&2; exit 1; }
 
-kill -USR1 "$(cat "$top/out/previous.pid")"
+kill -USR1 "$(cat "$run/previous.pid")"
 sleep 0.5
-printf %s "$1" > "$top/out/ttyA"
+printf %s "$1" > "$run/ttyA"

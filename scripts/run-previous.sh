@@ -44,6 +44,13 @@
 # runs ahead of the host's.  The limit keeps that sane for typing and for
 # the network.
 #
+# RUN=out/NAME (a directory, relative to the top of this tree; default
+# out) keeps this Previous's serial ports and logs, PID, input FIFO,
+# screenshots and $HOME there instead of in out/, so that several can run
+# at once, each on its own disk image.  The other scripts that talk to
+# Previous (serial-run.py, console.py, sysrq.sh, nmi.sh, screenshot.sh,
+# input.sh, stop-previous.sh, boot-wait.sh) take the same RUN.
+#
 # Needs a Previous built with previous/patches (docs/setup.md).
 set -e
 
@@ -117,7 +124,8 @@ esac
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 previous=${PREVIOUS:-$top/../trunk/build/src/Previous.app/Contents/MacOS/Previous}
-home=$top/out/previous-home
+run=$top/${RUN:-out}
+home=$run/previous-home
 cfgdir="$home/Library/Application Support/Previous"
 abspath() {
 	echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -138,7 +146,7 @@ for disk in "$disk0" $disk1; do
 	fi
 done
 
-mkdir -p "$cfgdir" "$nfsroot/private/tftpboot"
+mkdir -p "$run" "$cfgdir" "$nfsroot/private/tftpboot"
 sed -e "s|@TOP@|$top|g" -e "s|@MACHINETYPE@|$machinetype|" -e "s|@NBIC@|$nbic|" \
 	-e "s|@COLOR@|$color|" -e "s|@BANK@|$bank|" \
 	-e "s|@BOOTDEV@|$bootdev|" -e "s|@ETHERNET@|$ethernet|" \
@@ -152,21 +160,21 @@ sed -e "s|@TOP@|$top|g" -e "s|@MACHINETYPE@|$machinetype|" -e "s|@NBIC@|$nbic|" 
 	-e "s|@NFSROOT@|$nfsroot|" \
 	-e "s|@SCREENSLOT@|$screenslot|" \
 	"$top/previous/previous.cfg.in" > "$cfgdir/previous.cfg"
-: > "$top/out/serial-a.log"
-: > "$top/out/serial-b.log"
-rm -f "$top/out/input"
-mkfifo "$top/out/input"
-echo $$ > "$top/out/previous.pid"	# exec keeps the PID
-printf '%s\n' "$disk0" $disk1 > "$top/out/previous.disks"	# for stop-previous.sh
+: > "$run/serial-a.log"
+: > "$run/serial-b.log"
+rm -f "$run/input"
+mkfifo "$run/input"
+echo $$ > "$run/previous.pid"	# exec keeps the PID
+printf '%s\n' "$disk0" $disk1 > "$run/previous.disks"	# for stop-previous.sh
 
 export PREVIOUS_FAST_FORWARD=${FAST:-8}
 export PREVIOUS_I860_SPEED=${I860:-1}
 
 HOME="$home" \
-PREVIOUS_SCC_A_LOG="$top/out/serial-a.log" \
-PREVIOUS_SCC_A_PTY="$top/out/ttyA" \
-PREVIOUS_SCC_B_LOG="$top/out/serial-b.log" \
-PREVIOUS_SCC_B_PTY="$top/out/ttyB" \
-PREVIOUS_SCREENSHOT="$top/out/screen.png" \
-PREVIOUS_INPUT="$top/out/input" \
+PREVIOUS_SCC_A_LOG="$run/serial-a.log" \
+PREVIOUS_SCC_A_PTY="$run/ttyA" \
+PREVIOUS_SCC_B_LOG="$run/serial-b.log" \
+PREVIOUS_SCC_B_PTY="$run/ttyB" \
+PREVIOUS_SCREENSHOT="$run/screen.png" \
+PREVIOUS_INPUT="$run/input" \
 	exec "$previous"

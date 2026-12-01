@@ -56,6 +56,9 @@ hardware), `docs/debugging.md` (how to find out what's wrong).
 - **Power the guest off first** (`python3 scripts/serial-run.py --login
   poweroff`, wait for `reboot: Power down` in `out/serial-a.log`). If it
   hangs: `scripts/sysrq.sh s`, then `u`, then `o`.
+- **Several emulators can run at once**, each with its own `RUN=out/NAME`
+  (serial ports, logs, PID) and its own disk image; every script that
+  talks to Previous takes the same `RUN=`.
 - **Never two emulators on one `out/disk.img`**, and nothing that writes
   it (`update-disk.sh`, `nextboot.py`, `build-disk.sh`) while
   `lsof out/disk.img` shows a user. `run-previous.sh` refuses to start

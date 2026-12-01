@@ -18,15 +18,16 @@
 set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
-pid=$(cat "$top/out/previous.pid" 2>/dev/null || true)
+run=$top/${RUN:-out}	# run-previous.sh's RUN
+pid=$(cat "$run/previous.pid" 2>/dev/null || true)
 
-if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || [ ! -p "$top/out/input" ]; then
+if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || [ ! -p "$run/input" ]; then
 	echo "Previous isn't running (scripts/run-previous.sh)" >&2
 	exit 1
 fi
 # Writing would block until something reads.
-if ! lsof -a -p "$pid" -Fn 2>/dev/null | grep -qx "n$top/out/input"; then
-	echo "Previous (PID $pid) has no out/input open; is it patched?" >&2
+if ! lsof -a -p "$pid" -Fn 2>/dev/null | grep -qx "n$run/input"; then
+	echo "Previous (PID $pid) has no $run/input open; is it patched?" >&2
 	exit 1
 fi
-printf '%s\n' "$@" > "$top/out/input"
+printf '%s\n' "$@" > "$run/input"

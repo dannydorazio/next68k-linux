@@ -8,9 +8,10 @@
 set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
-shot=$top/out/screen.png
+run=$top/${RUN:-out}	# run-previous.sh's RUN
+shot=$run/screen.png
 file=${1:-$shot}
-pid=$(cat "$top/out/previous.pid")
+pid=$(cat "$run/previous.pid")
 
 rm -f "$shot"
 kill -HUP "$pid"

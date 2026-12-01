@@ -10,8 +10,8 @@ set -e
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 
-if [ -s "$top/out/previous.pid" ] && kill -0 "$(cat "$top/out/previous.pid")" 2>/dev/null; then
-	echo "Previous is running; power the NeXT off first" >&2
+if users=$(lsof -t "$top/out/disk.img" 2>/dev/null); then
+	echo "out/disk.img is in use by PID $(echo $users); power the NeXT off first" >&2
 	exit 1
 fi
 
