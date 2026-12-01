@@ -313,6 +313,9 @@ int loader_main(void *mg, u32 rom_vbr, const char *rom_arg)
 		u32 ramdisk[2];
 
 		initrd_dst = ALIGN_DOWN(low_end - pl->initrd_size, 4096);
+		/* below the ROM's stack, in use until the kernel starts */
+		if (overlaps(sp - 0x1000, 0x2000, initrd_dst, pl->initrd_size))
+			initrd_dst = ALIGN_DOWN(sp - 0x1000 - pl->initrd_size, 4096);
 		ramdisk[0] = initrd_dst;
 		ramdisk[1] = pl->initrd_size;
 		bi_add(BI_RAMDISK, ramdisk, sizeof(ramdisk));

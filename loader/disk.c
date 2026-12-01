@@ -48,14 +48,17 @@ static u16 get16(const u8 *p)
 	return p[0] << 8 | p[1];
 }
 
-/* Read len bytes from byte offset pos on the disk into buf. */
-static int disk_read(u32 pos, u32 len, void *buf)
+/*
+ * Read len bytes from pos bytes past block lba into buf.  A disk's bytes
+ * don't fit in 32 bits, its blocks and a partition's bytes do.
+ */
+static int disk_read(u32 lba, u32 pos, u32 len, void *buf)
 {
 	if (pos % bsize) {
 		printf("error: disk offset %08x is not block aligned\n", pos);
 		return -1;
 	}
-	return scsi_read(target, lun, bsize, pos / bsize,
+	return scsi_read(target, lun, bsize, lba + pos / bsize,
 			 ALIGN_UP(len, bsize) / bsize, buf);
 }
 
@@ -92,13 +95,13 @@ static int find_disk(const char *arg)
 	return -1;
 }
 
-/* Find the boot partition; its byte offset and size. */
-static int find_boot_partition(u8 *buf, u32 *start, u32 *size)
+/* Find the boot partition; its first block and its size in bytes. */
+static int find_boot_partition(u8 *buf, u32 *lba, u32 *size)
 {
-	u32 magic, secsize;
+	u32 magic, secsize, sector;
 	int i;
 
-	if (disk_read(0, LABEL_SIZE, buf))
+	if (disk_read(0, 0, LABEL_SIZE, buf))
 		return -1;
 	magic = get32(buf);
 	if (magic != LABEL_V1 && magic != LABEL_V2 && magic != LABEL_V3) {
@@ -113,22 +116,32 @@ static int find_boot_partition(u8 *buf, u32 *start, u32 *size)
 		if ((int)get32(p + PART_NSECT) <= 0 || type[0] != 'b' ||
 		    type[1] != 'o' || type[2] != 'o' || type[3] != 't' || type[4])
 			continue;
-		*start = (get16(buf + LABEL_FRONT) + get32(p + PART_OFFSET)) * secsize;
+		sector = get16(buf + LABEL_FRONT) + get32(p + PART_OFFSET);
+		if (secsize % bsize == 0) {
+			*lba = sector * (secsize / bsize);
+		} else if (bsize % secsize == 0 && sector % (bsize / secsize) == 0) {
+			*lba = sector / (bsize / secsize);
+		} else {
+			printf("error: the boot partition doesn't start on a block of %u bytes\n",
+			       bsize);
+			return -1;
+		}
 		*size = get32(p + PART_NSECT) * secsize;
-		printf("Boot partition %c: target %d, bytes %08x-%08x\n",
-		       'a' + i, target, *start, *start + *size - 1);
+		printf("Boot partition %c: target %d, block %u, %u bytes\n",
+		       'a' + i, target, *lba, *size);
 		return 0;
 	}
 	printf("error: no partition of type \"boot\" on target %d\n", target);
 	return -1;
 }
 
-static int read_elf_segments(u32 elf_pos, u8 *buf, struct segment *seg)
+static int read_elf_segments(u32 part, u32 elf_pos, u8 *buf,
+			     struct segment *seg)
 {
 	u32 phoff;
 	int phentsize, phnum, i, n = 0;
 
-	if (disk_read(elf_pos, 4096, buf))
+	if (disk_read(part, elf_pos, 4096, buf))
 		return -1;
 	if (get32(buf) != 0x7f454c46 || buf[4] != 1 || buf[5] != 2 ||
 	    get16(buf + 18) != 4) {
@@ -197,7 +210,7 @@ const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
 	if (find_boot_partition(buf, &part, &part_size))
 		return NULL;
 
-	if (disk_read(part, 4096, buf))
+	if (disk_read(part, 0, 4096, buf))
 		return NULL;
 	bp = (struct bootpart *)buf;
 	if (bp->magic != BOOTPART_MAGIC) {
@@ -214,11 +227,11 @@ const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
 	memcpy(pl->cmdline, bp->cmdline, PAYLOAD_CMDLINE_MAX);
 	pl->cmdline[PAYLOAD_CMDLINE_MAX - 1] = 0;
 	pl->initrd_size = bp->initrd_size;
-	kernel_pos = part + bp->kernel_offset;
-	initrd_pos = part + bp->initrd_offset;
+	kernel_pos = bp->kernel_offset;
+	initrd_pos = bp->initrd_offset;
 
 	/* the ELF headers go where bp was */
-	nseg = read_elf_segments(kernel_pos, buf, seg);
+	nseg = read_elf_segments(part, kernel_pos, buf, seg);
 	if (nseg <= 0)
 		return NULL;
 
@@ -232,7 +245,7 @@ const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
 	printf("Loading the kernel");
 	for (i = 0; i < nseg; i++) {
 		if (seg[i].filesz &&
-		    disk_read(kernel_pos + seg[i].offset, seg[i].filesz,
+		    disk_read(part, kernel_pos + seg[i].offset, seg[i].filesz,
 			      (void *)(image + seg[i].vaddr - low)))
 			return NULL;
 		if (seg[i].vaddr + seg[i].filesz > top)
@@ -272,7 +285,7 @@ const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
 		u32 initrd = ALIGN_UP(*end + bsize, 4096);
 
 		printf("Loading the initrd (%u bytes)\n", pl->initrd_size);
-		if (disk_read(initrd_pos, pl->initrd_size,
+		if (disk_read(part, initrd_pos, pl->initrd_size,
 			      (void *)initrd))
 			return NULL;
 		pl->initrd_offset = initrd - dst;

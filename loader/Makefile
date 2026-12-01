@@ -19,7 +19,7 @@ CFLAGS		:= -m68020-40 -msoft-float -Os -std=gnu11 -ffreestanding \
 		   -fno-asynchronous-unwind-tables -nostdinc \
 		   -isystem $(shell $(CC) -print-file-name=include) \
 		   -Iinclude -I$(LINUX)/arch/m68k/include/uapi \
-		   -Wall -Wextra -Wno-unused-parameter
+		   -Wall -Wextra -Wno-unused-parameter -MMD -MP
 ASFLAGS		:= -m68020-40
 LDFLAGS		:= -nostdlib -static -Wl,--build-id=none -Wl,--no-warn-rwx-segments -Wl,-T,loader.ld
 
@@ -37,7 +37,8 @@ loader.elf: $(OBJS) loader.ld
 loader.bin: loader.elf
 	$(OBJCOPY) -O binary $< $@
 
-%.o: %.c loader.h
+# -MMD: main.d etc. name the headers, the kernel's too
+%.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 %.o: %.S
@@ -53,6 +54,8 @@ bootblock: loader.bin
 		-o $(BOOTBLOCK)
 
 clean:
-	rm -f $(OBJS) loader.elf loader.bin
+	rm -f $(OBJS) $(OBJS:.o=.d) loader.elf loader.bin
+
+-include $(OBJS:.o=.d)
 
 .PHONY: all image bootblock clean
