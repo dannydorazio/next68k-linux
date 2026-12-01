@@ -38,13 +38,13 @@ logport=$(python3 -c 'import socket; s = socket.socket(socket.AF_INET, socket.SO
 cmdline="console=ttyPZ0,9600 priority=critical log_host=10.0.2.2 log_port=$logport"
 
 [ -f "$work/initrd.gz" ] || { echo "no installer: run build-installer.sh" >&2; exit 1; }
-if pid=$(cat "$run/previous.pid" 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
+if pid=$("$top/scripts/previous-pid.sh"); then
 	echo "Previous is running (PID $pid): stop it first" >&2
 	exit 1
 fi
 
 rm -rf "$test"
-mkdir -p "$test/nfsroot/private/tftpboot" "$test/preseed"
+mkdir -p "$run" "$test/nfsroot/private/tftpboot" "$test/preseed"
 
 # The answers, as /preseed.cfg in a second cpio archive after the
 # installer's, in the same gzip stream: the kernel unpacks both.  The
@@ -146,12 +146,20 @@ sleep 5
 start BOOT=disk DISK="$test/target.img"
 wait_for "login:|Kernel panic" 3600 || exit 1
 cp "$run/serial-a.log" "$test/boot-serial.log"
+if grep -qa "Kernel panic" "$test/boot-serial.log"; then
+	"$top/scripts/stop-previous.sh"
+	echo "the installed system panicked: see $test/boot-serial.log" >&2
+	exit 1
+fi
+checked=yes
 python3 "$top/scripts/serial-run.py" --login --timeout 900 \
 	"uname -a" "cat /proc/cmdline" "df -h /" "swapon --show" \
 	"ip -4 -br addr" "systemctl is-system-running" "systemctl --failed" \
-	"fastfetch --pipe" | tee "$test/check.log"
+	"fastfetch --pipe" > "$test/check.log" || checked=no
+cat "$test/check.log"
 "$top/scripts/screenshot.sh" "$test/installed.png" > /dev/null 2>&1 || true
 python3 "$top/scripts/serial-run.py" --login poweroff > /dev/null || true
 wait_for "reboot: Power down" 900 || true
 "$top/scripts/stop-previous.sh"
+[ $checked = yes ] || { echo "no shell on the installed system: see $test/check.log" >&2; exit 1; }
 echo "Done: logs and screenshots in $test"
