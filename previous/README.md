@@ -30,9 +30,9 @@ Not patched yet: the built-in NFS server drops pipelined requests over TCP
 cd ~/git/trunk && python3 ../next68k-linux/previous/patches.py apply   # on a clean r1864 checkout
 make -C build                                                             # see docs/setup.md
 # change ../trunk, then rewrite the patch the change belongs to:
-python3 previous/patches.py refresh 0004-ethernet-wire-speed
+python3 ../next68k-linux/previous/patches.py refresh 0004-ethernet-wire-speed
 # or start a new one, added at the end of the series:
-python3 previous/patches.py refresh 0011-something-new
+python3 ../next68k-linux/previous/patches.py refresh 0012-something-new
 ```
 
 `refresh` works out the patch from the pristine sources and the other

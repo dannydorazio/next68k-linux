@@ -48,7 +48,9 @@ def patch_files(path):
 
 
 def run_patch(tree, path, reverse=False, dry=False):
-    cmd = ["patch", "-p0", "-s", "--no-backup-if-mismatch"]
+    # -f: never ask (on the terminal, unseen); a patch that looks reversed
+    # fails instead of being applied the other way
+    cmd = ["patch", "-p0", "-s", "-f", "--no-backup-if-mismatch"]
     cmd += ["-R"] if reverse else ["--forward"]
     if dry:
         cmd.append("--dry-run")
