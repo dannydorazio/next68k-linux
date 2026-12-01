@@ -3,3 +3,8 @@ Name=eth0
 
 [Network]
 DHCP=ipv4
+
+# The host name is /etc/hostname's.  Otherwise networkd asks hostnamed for
+# it at every lease, which starts hostnamed: about a minute at boot.
+[DHCPv4]
+UseHostname=no

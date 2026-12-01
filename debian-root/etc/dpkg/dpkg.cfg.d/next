@@ -1,0 +1,12 @@
+# Files the NeXT has no use for, left out when packages are installed or
+# upgraded.  udev's hardware database describes PCI, USB, ACPI and laptop
+# hardware; its 14 MB hwdb.bin, built from these sources, made every udev
+# worker map it and, after an upgrade, systemd-hwdb-update rebuild it for
+# minutes at boot.  networkd's examples and its container and VM networks
+# don't apply here, and udev and networkd read the directory each time.
+path-exclude=/usr/lib/udev/hwdb.d/*
+path-exclude=/usr/lib/systemd/network/80-container-*
+path-exclude=/usr/lib/systemd/network/80-vm-vt.network
+path-exclude=/usr/lib/systemd/network/80-wifi-*
+path-exclude=/usr/lib/systemd/network/80-6rd-tunnel.network
+path-exclude=/usr/lib/systemd/network/*.example
