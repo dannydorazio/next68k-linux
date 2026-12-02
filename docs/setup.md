@@ -17,8 +17,8 @@ assume the checkouts below sit side by side, e.g. in `~/git`.
 
 ```sh
 cd ~/git
-git clone git@github.com:dannydorazio/next68k-linux.git
-git clone -b next68k-linux git@github.com:dannydorazio/linux.git
+git clone https://github.com/dannydorazio/next68k-linux.git
+git clone -b next68k-linux https://github.com/dannydorazio/linux.git
 svn checkout -r 1864 https://svn.code.sf.net/p/previous/code/trunk trunk
 # references, optional:
 git clone https://github.com/johnsonjh/NeXTDimension.git

@@ -4,11 +4,18 @@ Goal: boot Debian m68k (Debian Ports, sid) on the NeXT computers with our
 kernel, first in the Previous emulator, then on real hardware, and get the
 work upstream.
 
-Kernel work lives on the `next68k` branch of `../linux` (uncommitted so far);
-tooling in this directory; emulator patches in `previous/`.
+Kernel work lives on the `next68k` branch of `../linux`; tooling in this
+directory; emulator patches in `previous/`.
 
-## Where things stand (2026-11-17)
+## Where things stand (2026-12-01)
 
+- Review (Done, step 24): seven agents reviewed this tree part by part.
+  Fixed: scripts that could signal a process that had taken over a stale
+  PID (the user's own Previous among them), disks of 4 GB and more that
+  didn't boot, initrd sizes the loader refused, tests that passed on a
+  failure, and a dozen smaller bugs. The loader, test and X driver
+  changes still need a build in Docker and a boot in Previous. What the
+  review found and left is under Open issues.
 - Performance (Done, step 23): the audit in
   `docs/performance-audit.md`, then a first round of fixes. The image
   reaches the serial `login:` in 290 s instead of 397 and logs in in
@@ -51,7 +58,8 @@ tooling in this directory; emulator patches in `previous/`.
   steps of our own (a NeXT-label partitioner and the kernel install), from
   GitHub or the local trees, as a netboot image, a disk image and a
   tarball to pass on; `test-installer.sh` runs a whole install in Previous
-  (about 2½ hours on the 64 MB NeXTcube), which then boots on its own.
+  (about 1½ hours on the 64 MB NeXTcube at `FAST=8`), which then boots
+  on its own.
 - X and WindowMaker (Done, step 19): xdm on the screen, WindowMaker as
   the session, installed on the host into `out/disk.img`
   (`scripts/install-packages.sh`). Tested on the NeXTcube Turbo with a
@@ -72,8 +80,7 @@ tooling in this directory; emulator patches in `previous/`.
 - Part 2, step 10 (Turbo and 68030): done (Done, step 14). The Turbo boots
   Debian with SCSI DMA and Ethernet (an Ethernet receive race found on the
   way is fixed for all machines); the 68030 needed loader and memory-map
-  fixes, and is tested with `init=/bin/bash` since systemd doesn't settle
-  at its speed.
+  fixes.
 - Part 2, step 9 (boot from disk): done (Done, step 13). Previous boots
   Debian from `out/disk.img` with the Ethernet cable out, and installing a
   kernel package updates the kernel it boots. `out/disk.img` got its boot
@@ -104,6 +111,37 @@ Known problems and loose ends, newest first. Each says where it was found;
 when one is fixed, move what was learned into that step's Done section and
 delete it here.
 
+- **Left from the review** (step 24), each checked against the code:
+  - Patch 0008's idle stop jumps to the next event before it delivers an
+    interrupt that was already pending when the guest ran STOP, so the
+    guest sees it up to one event late in emulated time
+    (`run_other_MPUs`, `newcpu.c`). Measure at `FAST=0` before changing.
+  - Patch 0011: a bus error outside the MMU on the 68060 reports an FSLW
+    with neither RE nor WE, so Linux takes it for an access error rather
+    than a fault, and exception fixups don't run.
+  - `run-previous.sh` checks the disk with `lsof` before Previous opens
+    it, so two runs started at the same moment on one disk both pass.
+    A second start on the same `RUN=` with another `DISK=` takes over the
+    first's PID and logs. Paths with `&` or `|` break its `sed`.
+  - `test-installer.sh` always uses `out/installer-test/`, so two runs
+    with different `RUN=` destroy each other's disks.
+  - X driver, once it gives up on the i860: the drawing in hand is
+    dropped; `READY` stays set, so each X restart waits 10 s again; the
+    i860 isn't stopped, and the 10 s count guest time, which runs ahead
+    under `FAST=`.
+  - The loader reads a kernel and initrd from disk without checking that
+    they fit in memory, and allows 511 characters of command line where
+    the kernel keeps 255.
+  - next-installer keeps an earlier attempt's `root=` after going back to
+    partition another disk; a reinstall whose kernel hook did nothing
+    passes the `NXBK` check on the old boot partition.
+  - `soak.sh` counts kernel warnings by `dmesg` lines, a count that goes
+    down once the ring wraps; it and `time-download.sh` share port 8765.
+  - `update-disk.sh` hides a failing `cp` behind its pipe to `sed`;
+    `nextboot.py` writes the disk without checking that Previous has it
+    open; `install-timeline.py` fails with a single CPU sample;
+    `build-dockapps.sh` needs `../powerbook-debian`, which
+    `docs/setup.md` doesn't list.
 - **dhcpcd is killed by its seccomp filter** ("Bad system call") on m68k,
   so Debian's ifupdown can't get a DHCP lease on the NeXT; the installer
   and the image use systemd-networkd instead. Whether the filter lacks an
@@ -1331,6 +1369,71 @@ is committed yet.
     the installed disk boots to a login with no failed units, 358 MB used.
   - A prebuilt base system would save about 3½ hours more but needs 50–80
     MB hosted outside the netboot image and goes stale; not built.
+
+### 24. A review of this tree
+
+Seven agents each reviewed one part of this tree: the loader, the
+NeXTdimension firmware and X driver, the Previous patches, the installer,
+the host scripts, the image's configuration and the tests, and the
+documentation. Each finding was checked against the code before it was
+fixed; what was left is under Open issues. Fixed:
+
+- **Stale PIDs.** `stop-previous.sh`, `sysrq.sh`, `nmi.sh`,
+  `screenshot.sh`, `input.sh`, `serial-run.py` and `test-installer.sh`
+  signalled, or typed into, whatever `previous.pid` and `ttyA` named.
+  Both outlive Previous (`out/` held 34 stale `previous.pid` files), so a
+  PID the system had given to another process, even the user's own
+  Previous, got SIGTERM and SIGKILL. They now ask `previous-pid.sh`,
+  which accepts the PID only if that process has the run's
+  `serial-a.log` open. Tested with a stand-in Previous and with a `sleep`
+  behind a stale PID: the `sleep` survives every script, and the
+  stand-in is signalled and stopped.
+- **`boot-wait.sh`** read the last run's PID and serial log when
+  `run-previous.sh` refused to start because the disk was in use, and
+  reported that old boot. It now waits for `run-previous.sh`'s own PID
+  and stops waiting when Previous exits.
+- **Disks of 4 GB and more didn't boot.** The loader kept disk byte
+  offsets in 32 bits, and the installer puts the boot partition at the
+  end of the disk. The loader now addresses the partition by block.
+  Tested with `disk.c` built on the host, against disks of 2 to 64 GB
+  labelled by `nextlabel` and blocks of 512 to 2048 bytes: on 8 GB the
+  old code read zeros where the kernel's header is. Not yet booted in
+  Previous.
+- **Initrd sizes the loader refused.** The loader stopped with "ROM stack
+  is in the way" for about 4% of initrd sizes (9% on a Turbo), those
+  whose last page came within 4 KB of the ROM's stack. It now puts the
+  initrd below the stack instead. Checked on a model of the placement
+  for all 4096 remainders.
+- **`build-disk.sh FORCE=1`** moved `out/disk.img` over `disk.img.old`
+  before it checked its inputs, so a typo or a missing
+  `debian-root.img` lost the backup. It checks first, and refuses while
+  the disk is open.
+- **`test-installer.sh`** said "Done" when the installed system panicked
+  or gave no shell, and failed with a `RUN=` directory that didn't exist
+  yet.
+- **`serial-run.py`** exits 1 when a command times out. With `--login`
+  it no longer waits three timeouts for a `login:` when a kernel line
+  came after the root prompt (45 minutes in `time-download.sh`).
+- **`patches.py`** ran `patch` without `-f`. When the later patches
+  weren't applied, `refresh` folded them into the patch it rewrote and
+  said "refreshed"; on a terminal, `patch` waited for an answer to a
+  question nobody saw. Tested on a copy of `../trunk`: that case now
+  stops with an error, every patch still refreshes byte for byte, and
+  `apply` gives the tree `../trunk` has.
+- **Tests that passed on a failure.** `cascheck` counted a child killed
+  by a signal as a pass. `regcheck`'s FPSP check loaded `fp0` 20 bytes
+  below its operand, because the `moveml` before it moved `%sp`, so it
+  never tried its six values (seen in the built binary); its `uname`
+  wrote 390 bytes into a 256-byte buffer. `forkabrt` didn't look at how
+  its children ended. `soak.sh` checked the last round's file when a
+  download failed. The C tests haven't been rebuilt yet.
+- **X driver.** Shutting X down from a text console waited 10 s for a
+  ring position the console had since moved past, then logged that the
+  i860 had stopped. `nd_sync` now does nothing while X is switched away.
+- Smaller: the loader's Makefile rebuilds after a change to the kernel's
+  bootinfo headers; `build-tests.sh` leaves out `xbench`, which needs X;
+  `build-i860-binutils.sh` is executable; Previous's log goes in the
+  `RUN=` directory; the documentation matches the scripts again.
 
 ### Tooling
 

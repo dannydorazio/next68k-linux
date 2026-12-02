@@ -2,8 +2,9 @@
 
 `ndfw.s` is the program Linux's NeXTdimension driver
 (`drivers/gpu/drm/tiny/nextdimension.c`) runs on the board's i860 to draw
-the console: fills, copies (scrolling) and glyphs, taken from a command
-ring in the board's DRAM. The comment at the top of `ndfw.s` describes the
+the console (fills, copies for scrolling, glyphs) and, for the X driver in
+`xorg-nextdimension/`, fills, copies and text into X's pixmaps and copies
+to the screen, taken from a command ring in the board's DRAM. The comment at the top of `ndfw.s` describes the
 ring and the commands.
 
 `build.sh` assembles it with binutils 2.30 for the i860 (built into the

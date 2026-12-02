@@ -37,7 +37,8 @@ branch of https://github.com/dannydorazio/linux (`arch/m68k/next/`,
 | `scripts/test-installer.sh` | Runs a whole unattended install in Previous onto a blank disk in `out/installer-test/`, then boots it and logs in |
 | `scripts/install-timeline.py` | Records an install's syslog and serial console by the host's clock and breaks it into phases (used by `test-installer.sh`) |
 | `installer/` | The installer's parts: the udeb list and `mkinitrd.py` that assembles them, `preseed.cfg`, the NeXT components (`udebs/`), `nextlabel.c`, `pkgfilter.c`, and the README handed on with it |
-| `scripts/run-previous.sh` | Netboots that image in Previous (`BOOT=disk` boots from the disk instead, `BOOT=rom` stops at the ROM monitor, `NET=0` unplugs the Ethernet cable, `DISK=`/`DISK2=`/`NFSROOT=` use other disk images and netboot directories); serial port A (`ttyPZ0`) is the pseudo terminal `out/ttyA`, logged to `out/serial-a.log`, and port B (`ttyPZ1`) is `out/ttyB`, logged to `out/serial-b.log`. `RUN=out/NAME` keeps all of that, the PID and Previous's settings in that directory instead, so that several can run at once, each on its own disk image; the scripts that talk to Previous take the same `RUN=` |
+| `scripts/run-previous.sh` | Netboots that image in Previous (`BOOT=disk` boots from the disk instead, `BOOT=rom` stops at the ROM monitor, `NET=0` unplugs the Ethernet cable, `DISK=`/`DISK2=`/`NFSROOT=` use other disk images and netboot directories); serial port A (`ttyPZ0`) is the pseudo terminal `out/ttyA`, logged to `out/serial-a.log`, and port B (`ttyPZ1`) is `out/ttyB`, logged to `out/serial-b.log`. `RUN=out/NAME` keeps all of that, the PID and Previous's settings and log in that directory instead, so that several can run at once, each on its own disk image (`DISK=`); the scripts that talk to Previous take the same `RUN=` |
+| `scripts/previous-pid.sh` | Prints the PID of that Previous if it still runs: `previous.pid` outlives Previous, so it checks that the process has the run's serial log open. The scripts below that signal Previous or type into it use it |
 | `scripts/stop-previous.sh` | Stops that Previous (SIGKILL if SIGTERM doesn't do it within 10 s) and checks nothing still has its disk images open; `run-previous.sh` refuses to start while something does |
 | `scripts/screenshot.sh` | Saves the emulated screen to `out/screen.png` (or the file given): Previous writes it on SIGHUP, so it works while the Mac's display is locked |
 | `scripts/input.sh` | Types on the emulated NeXT keyboard or moves its mouse (`'type root\n'`, `'key 16'`, `'move 10 -5'`, `'button left down'`): Previous reads the commands from the FIFO `out/input` |
@@ -101,7 +102,7 @@ The emulator runs up to 8 times faster than real time (`FAST=8`, the
 default; `FAST=max` for no limit, `FAST=0` for real time). Inside the
 machine everything stays consistent, but timings and throughput measured
 this way say nothing about a real NeXT. Use `FAST=0` for those. A Debian
-boot to a shell takes about 1½ minutes this way instead of 7½.
+boot to a shell takes about 1½ minutes this way instead of 5.
 
 `build-kernel.sh` passes its arguments to `make`, e.g.
 `./scripts/build-kernel.sh menuconfig` or `./scripts/build-kernel.sh vmlinux`.
@@ -170,9 +171,8 @@ and mouse work: type into Previous's window, or use `scripts/input.sh`
 when there is no window to type into. Add `console=tty0` before `console=ttyPZ0,9600` to get kernel
 messages on it as well; the console scrolls at about 30–50 ms per line at
 25 MHz, which slows the boot a little. `MACHINE=color` boots the same disk
-on a NeXTstation Color, but Debian on 32 MB thrashes until swap is on (see
-`ROADMAP.md`); `init=/bin/bash` on the command line is a quick way to try
-the display there. While the emulator fast-forwards, a sleeping guest's
+on a NeXTstation Color; `init=/bin/bash` on the command line is a quick way
+to try the display there. While the emulator fast-forwards, a sleeping guest's
 clock runs ahead of the wall clock, so a program that shows something "for
 10 seconds" may be gone before you look.
 
@@ -213,7 +213,7 @@ started" to keep them. Their sources stay in that repository: wmoiia's
 sprite comes from a photo of someone's cat.
 
 At real speed (`FAST=0`), a boot takes about 5 minutes to `login:` on the
-NeXTcube, and logging in 15 to 30 seconds (it used to be 6½ minutes and
+NeXTcube, and logging in 11 to 15 seconds (it used to be 6½ minutes and
 then up to 5 more); with the default fast-forward, about 1½ minutes in
 all. The images keep systemd's and the kernel's messages on the serial
 console, which is how we debug them. On a real NeXT, where Previous's
@@ -233,11 +233,11 @@ Ethernet, clock chip). It doesn't know how to find it on m68k, so
 `debian-root/etc/xdg/fastfetch/config.jsonc` reads it from `/proc/hardware`
 and `/proc/cpuinfo`.
 
-The freestanding tests (`regcheck`, `cascheck`, `ptdump`, `nfsmount`) are
-built with `m68k-linux-gnu-gcc -O2 -m68040 -static -nostdlib -ffreestanding
--fno-stack-protector -fno-pie -no-pie`; the glibc ones (`forkabrt`,
-`rwlock`) with plain `m68k-linux-gnu-gcc -O2` and copied into the Debian
-root.
+`scripts/build-tests.sh` builds the tests as static binaries with `-O2`:
+the freestanding ones (`regcheck`, `cascheck`, `ptdump`, `nfsmount`) with
+`-nostdlib -ffreestanding -fno-builtin` and libgcc, the glibc ones
+(`forkabrt`, `rwlock`, `drmtest`) with `-pthread`, to be copied into the
+Debian root.
 
 ## Debian installer
 
@@ -306,9 +306,10 @@ port A, as separate instances: use either.
 
 `./scripts/test-installer.sh` runs a whole install in Previous with every
 question answered (`installer/test-preseed.cfg`) and then boots the result
-and logs in. It uses only `out/installer-test/`: a blank target disk and
-its own netboot directory (`run-previous.sh`'s `DISK=`, `DISK2=` and
-`NFSROOT=`). `MEDIA=disk` starts the installer from a copy of
+and logs in. Its disks, netboot directory and logs go in
+`out/installer-test/`: a blank target disk and its own netboot directory
+(`run-previous.sh`'s `DISK=`, `DISK2=` and `NFSROOT=`); Previous's serial
+ports, PID and settings go where `RUN=` says. `MEDIA=disk` starts the installer from a copy of
 `installer.img` instead. It times the install by the host's clock: the
 installer sends its syslog to the host (`log_host=10.0.2.2`), the test
 answers add the guest's CPU use every 30 s, and

@@ -33,7 +33,8 @@ was found; this is the toolbox.
 The emulator sees what the guest can't: which instruction runs when a
 device does something. Add a temporary `fprintf(stderr, ...)` to the
 device's code in `../trunk/src`, rebuild (`make -C ../trunk/build`), and
-read `out/previous-stdout.log`. `m68k_getpc()` gives the guest's PC and
+read its output: `out/previous-stdout.log` when `boot-wait.sh` started it,
+the terminal when `run-previous.sh` did. `m68k_getpc()` gives the guest's PC and
 `M68000_GetSR()` its status register; the interrupt mask is bits 8-10 (a
 `27xx` SR means interrupts off). `scripts/pc2sym.py` turns the logged PCs
 into function+offset from the current kernel's `System.map`, counted:
@@ -90,8 +91,8 @@ regenerating the patch check with `svn diff` that none is left.
   /var/lib/xdm/authdir/authfiles/A:0-*) xbench`) times X's common
   operations; `XBENCH_HOLD=60` leaves its windows up for a screenshot.
 - `PREVIOUS_I860_STATS=1` in the environment of `run-previous.sh` makes
-  Previous print how many cycles a second the i860 ran, to
-  `out/previous-stdout.log` (counting its idle loop too).
+  Previous print how many cycles a second the i860 ran, to its output
+  (counting its idle loop too).
 - What the ROM and the driver do at a restart showed up with temporary
   logging in Previous: CSR0 writes from either side (`MC::write` in
   `nd_devs.cpp`), the i860's writes to DRAM (`ND_RAM::lput`) and the

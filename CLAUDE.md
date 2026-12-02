@@ -80,7 +80,7 @@ make -C ../trunk/build                    # rebuild Previous
 ./nd-firmware/build.sh                    # after changing ndfw.s
 ./scripts/build-xdriver.sh                # NeXTdimension X driver + tests/xbench into out/xdriver
 ./scripts/build-installer.sh              # Debian installer into out/installer (FROM=local: ../linux and this tree)
-./scripts/test-installer.sh               # unattended install in Previous onto out/installer-test (over 2 hours)
+./scripts/test-installer.sh               # unattended install in Previous onto out/installer-test (about 1½ hours)
 ```
 
 Check the end of `build-kernel.sh`'s output, not just for `error:`: a
