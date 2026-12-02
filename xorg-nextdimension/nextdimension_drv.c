@@ -190,10 +190,15 @@ nd_room(NDPtr nd, unsigned int tail, unsigned int len)
     return nd->head + len < tail;
 }
 
+/*
+ * Switched away, X has nothing in the ring (nd_leave_vt waited for it), and
+ * nd->head is out of date: the console has moved it since.
+ */
 static void
 nd_sync(ScrnInfoPtr pScrn)
 {
-    nd_wait(pScrn, nd_idle, 0);
+    if (pScrn->vtSema)
+        nd_wait(pScrn, nd_idle, 0);
 }
 
 /* Queue a command of n words; FALSE if the i860 is gone. */
