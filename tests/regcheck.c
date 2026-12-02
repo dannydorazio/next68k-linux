@@ -97,7 +97,7 @@ static int report(const char *what, ulong regs[5])
 	return bad;
 }
 
-static ulong buf[64];
+static ulong buf[128];	/* uname's struct new_utsname is 390 bytes */
 static ulong allsigs[2] = { ~0UL, ~0UL };
 static ulong oldsigs[2];
 
@@ -132,14 +132,15 @@ static int check_fpsp(void)
 		register ulong *r asm("a1") = regs;
 		double v = vals[i];
 
+		/* v may be addressed from %sp: load it before moving %sp */
 		asm volatile(
+			"fmoved %1,%%fp0\n\t"
 			"moveml %%a3-%%a5/%%d6-%%d7,%%sp@-\n\t"
 			"movel #0x33333333,%%a3\n\t"
 			"movel #0x44444444,%%a4\n\t"
 			"movel #0x55555555,%%a5\n\t"
 			"movel #0x66666666,%%d6\n\t"
 			"movel #0x77777777,%%d7\n\t"
-			"fmoved %1,%%fp0\n\t"
 			"fintrzx %%fp0,%%fp1\n\t"
 			"fetoxx %%fp0,%%fp2\n\t"
 			"fsinx %%fp0,%%fp3\n\t"

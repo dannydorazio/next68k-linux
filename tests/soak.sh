@@ -40,6 +40,7 @@ note() {
 fetch() {
 	local name=$1 file=$2 len
 
+	rm -f "$file"
 	exec 3<>"/dev/tcp/$host/$port" || return 1
 	printf 'GET /%s HTTP/1.0\r\n\r\n' "$name" >&3
 	cat <&3 > "$file.http"
@@ -79,15 +80,19 @@ while [ "$(date +%s)" -lt "$end" ]; do
 	round=$((round + 1))
 	start=$(date +%s)
 
-	fetch big "$work/big"
-	[ "$(md5sum < "$work/big" | cut -d' ' -f1)" = "$expected" ]
-	check "network (20 MB)" $?
+	fetch big "$work/big" &&
+		[ "$(md5sum < "$work/big" | cut -d' ' -f1)" = "$expected" ]
+	got=$?
+	check "network (20 MB)" $got
 
-	cp "$work/big" "$work/copy" && sync &&
-		echo 3 > /proc/sys/vm/drop_caches &&
-		[ "$(md5sum < "$work/copy" | cut -d' ' -f1)" = "$expected" ]
-	check "disk write and read back" $?
-	rm -f "$work/copy"
+	# the file to copy is the one just downloaded
+	if [ $got = 0 ]; then
+		cp "$work/big" "$work/copy" && sync &&
+			echo 3 > /proc/sys/vm/drop_caches &&
+			[ "$(md5sum < "$work/copy" | cut -d' ' -f1)" = "$expected" ]
+		check "disk write and read back" $?
+		rm -f "$work/copy"
+	fi
 
 	dd if=/dev/sda1 of=/dev/null bs=64k count=512 2> /dev/null
 	check "disk read (32 MB)" $?

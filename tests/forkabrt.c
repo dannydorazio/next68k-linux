@@ -62,11 +62,11 @@ static void child(void)
 
 static int run(const char *how, int raw, int n)
 {
-	int stuck = 0, i;
+	int bad = 0, i;
 
 	for (i = 0; i < n; i++) {
 		time_t start = time(NULL);
-		pid_t pid;
+		pid_t pid, r;
 		int status;
 
 		show_lock("before");
@@ -80,20 +80,25 @@ static int run(const char *how, int raw, int n)
 			child();
 		}
 		show_lock("parent");
-		while (waitpid(pid, &status, WNOHANG) == 0) {
+		while ((r = waitpid(pid, &status, WNOHANG)) == 0) {
 			if (time(NULL) - start > 10) {
 				printf("%s: iteration %d: child %d stuck\n",
 				       how, i, pid);
-				stuck++;
+				bad++;
 				break;
 			}
 			usleep(10000);
 		}
-		if (stuck)
+		if (!bad && (r != pid || status)) {
+			printf("%s: iteration %d: child %d failed (status %#x)\n",
+			       how, i, pid, status);
+			bad++;
+		}
+		if (bad)
 			break;
 	}
 	printf("%s: %d/%d children exited\n", how, i, n);
-	return stuck;
+	return bad;
 }
 
 int main(int argc, char **argv)

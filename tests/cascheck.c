@@ -246,8 +246,9 @@ void _start(void)
 	bad += check_lock(1, 1, 0);
 	bad += check_lock(2, 0, 1);
 	bad += check_lock(3, 0, 0);
-	sys3(7, pid, (long)&status, 0);		/* waitpid */
-	bad += (status >> 8) & 0xff;
+	/* the child passes if it exits with 0, not if a signal killed it */
+	if (sys3(7, pid, (long)&status, 0) != pid || status)	/* waitpid */
+		bad++;
 	bad += run("parent, copy-on-write", cow);
 
 	out(bad ? "cascheck: FAIL\n" : "cascheck: OK\n");
