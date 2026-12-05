@@ -107,7 +107,8 @@ failed link (an `undefined reference`) leaves the old `vmlinux`, which
   `colima ssh -- sudo sh -c 'sync; echo 2 > /proc/sys/vm/drop_caches'`
   releases them (`docs/setup.md`).
 - **Netboot images over 16 MiB don't load**: the ROM stops at "tftp:
-  timeout" with nothing on the serial port (`ROADMAP.md`, Open issues).
+  timeout" with nothing on the serial port, so `mkimage.py` refuses them.
+  The installer's has 1.2 MB to spare (`ROADMAP.md`, step 24).
 - **`out/serial-a.log` is cleared when Previous starts**: anything that
   waits on it right after a start may see the previous run's lines.
   `serial-run.py` without `--login` types into a login prompt.

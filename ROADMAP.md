@@ -7,16 +7,17 @@ work upstream.
 Kernel work lives on the `next68k` branch of `../linux`; tooling in this
 directory; emulator patches in `previous/`.
 
-## Where things stand (2026-12-01)
+## Where things stand (2026-12-04)
 
 - Review (Done, step 24): seven agents reviewed this tree part by part.
   Fixed: scripts that could signal a process that had taken over a stale
   PID (the user's own Previous among them), disks of 4 GB and more that
   didn't boot, initrd sizes the loader refused, tests that passed on a
   failure, and a dozen smaller bugs. All of it built in Docker and tested
-  in Previous. The testing found that the installer no longer netboots:
-  its image has outgrown the 16 MiB the ROM loads (Open issues). What the
-  review found and left is under Open issues.
+  in Previous. The testing found that the installer no longer netbooted,
+  its image having outgrown the 16 MiB the ROM loads; its initrd is now
+  compressed with zstd. What the review found and left is under Open
+  issues.
 - Performance (Done, step 23): the audit in
   `docs/performance-audit.md`, then a first round of fixes. The image
   reaches the serial `login:` in 290 s instead of 397 and logs in in
@@ -112,18 +113,6 @@ Known problems and loose ends, newest first. Each says where it was found;
 when one is fixed, move what was learned into that step's Done section and
 delete it here.
 
-- **Netboot images over 16 MiB don't load**, so the installer no longer
-  netboots (found testing step 24). The ROM stops with "tftp: timeout"
-  before the loader runs: an image of 16,775,000 bytes loads, one of
-  16,785,000 doesn't (NeXTcube, ROM 2.5). Previous's TFTP server counts
-  512-byte blocks in an unsigned 16-bit number and reads at an `int`
-  offset, so the limit is probably the ROM's, and then real hardware's
-  too. The installer's image is 17,215,637 bytes: the kernel grew to 6.9
-  MB with `-O2` (step 23), and its initrd is 10.3 MB. `test-installer.sh`
-  passes with `MEDIA=disk` (step 24); the default `MEDIA=net` stops at
-  the ROM.
-  Ways out: a smaller kernel for the installer, an initrd the loader
-  fetches itself, or xz (255 s to unpack instead of 49, step 22).
 - **Left from the review** (step 24), each checked against the code:
   - Patch 0008's idle stop jumps to the next event before it delivers an
     interrupt that was already pending when the guest ran STOP, so the
@@ -142,9 +131,6 @@ delete it here.
     dropped; `READY` stays set, so each X restart waits 10 s again; the
     i860 isn't stopped, and the 10 s count guest time, which runs ahead
     under `FAST=`.
-  - The loader reads a kernel and initrd from disk without checking that
-    they fit in memory, and allows 511 characters of command line where
-    the kernel keeps 255.
   - next-installer keeps an earlier attempt's `root=` after going back to
     partition another disk; a reinstall whose kernel hook did nothing
     passes the `NXBK` check on the old boot partition.
@@ -643,8 +629,8 @@ image.
   installs it in `/boot`, and optionally an initrd. The loader reads the
   `PT_LOAD` segments into memory after itself, clears the gaps, finds
   `_stext` by the bootinfo version table, and continues as for a netboot.
-  Anything after the boot file in the ROM's boot command is still added to
-  the command line.
+  The loader also added anything after the boot file in the ROM's boot
+  command to the command line, but the ROM passes none of it (step 24).
 - **SCSI** (after NetBSD's `stand/boot/scsi.c`): the 53C90A, polled. Select
   with ATN, then data in, then status and message in. Sector data goes by
   DMA straight into the destination (16-byte aligned, 32 KB per READ(10)),
@@ -1434,9 +1420,9 @@ fixed; what was left is under Open issues. Fixed:
   the disk is open.
 - **`test-installer.sh`** said "Done" when the installed system panicked
   or gave no shell, and failed with a `RUN=` directory that didn't exist
-  yet. With `MEDIA=disk` (netbooting hits the 16 MiB limit, Open
-  issues), it installed in 82 minutes, and the installed disk booted to
-  a login with no failed units.
+  yet. With `MEDIA=disk` it installed in 82 minutes, and the installed
+  disk booted to a login with no failed units; netbooting needed the
+  smaller initrd below.
 - **`serial-run.py`** exits 1 when a command times out (checked in
   Previous). With `--login`
   it no longer waits three timeouts for a `login:` when a kernel line
@@ -1468,6 +1454,40 @@ fixed; what was left is under Open issues. Fixed:
   now does nothing while X is switched away: the same stop takes 12.5 s
   and X exits normally, and X switched to tty1 and back still draws
   (`xbench`). NeXTcube with a NeXTdimension, `FAST=8`.
+- **The installer no longer netbooted** (found testing this step).
+  Netboot images over 16 MiB don't load: the ROM stops with "tftp:
+  timeout" before the loader runs. An image of 16,775,000 bytes loads,
+  one of 16,785,000 doesn't (NeXTcube, ROM 2.5). Previous's TFTP server
+  counts 512-byte blocks in an unsigned 16-bit number and reads at an
+  `int` offset, so the limit is probably the ROM's, and then real
+  hardware's too. The installer's image had grown to 17,215,637 bytes:
+  the kernel to 6.9 MB with `-O2` (step 23), and the initrd was 10.3 MB
+  with gzip. `mkinitrd.py` now compresses it with `zstd -19`, as the
+  kernel's own build does: 8.5 MB, so the image is 15,581,401 bytes, 1.2
+  MB under the limit. The kernel takes 94 s to unpack it on a 64 MB
+  NeXTcube, against gzip's 46 and xz's 255; without zstd's checksum it
+  takes 83 s, but the checksum is what catches a damaged image. A 1 MB
+  window instead of zstd's 8 MB, all of which the kernel allocates for an
+  initramfs, would cost 337 KB of the margin. `mkimage.py` refuses to
+  write a netboot image over 16 MiB. `test-installer.sh` with the default
+  netboot then installed in 84 minutes (with the soak test running
+  alongside), and the installed disk booted with no failed units.
+- **The loader read a kernel and initrd from disk without checking that
+  they fit** below the ROM's stack, which it runs on. It now sizes memory
+  first and stops instead: a 60 MB initrd on a 64 MB NeXTcube gives
+  "error: not enough memory: 62914560 bytes at 04a1b000, free memory ends
+  at 07ffe000", and the ROM tries again. The installer's disk still boots
+  with it.
+- **Arguments in the ROM's boot command.** The loader added anything
+  after the boot file to the kernel's command line, up to 511 characters
+  where the kernel keeps 255. The ROM passes none of it: `b en()boot
+  foo=bar` and `b en()boot -s` reach the loader as `en()boot` (ROM 2.5 on
+  a NeXTcube, 3.3 on a NeXTstation Turbo), `b sd()boot foo=bar` as
+  `sd()boot`. That code is gone, and `README.md` no longer suggests it.
+- **Previous took the focus** every time it started, since SDL brings a
+  Mac app to the front. `run-previous.sh` sets the SDL 3 hints that leave
+  it behind the app in use: the frontmost app stayed the same while
+  Previous started, and its window still draws (`screenshot.sh`).
 - Smaller: the loader's Makefile rebuilds after a change to the kernel's
   bootinfo headers; `build-tests.sh` leaves out `xbench`, which needs X;
   `build-i860-binutils.sh` is executable; Previous's log goes in the
