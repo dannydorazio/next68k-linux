@@ -9,6 +9,12 @@ directory; emulator patches in `previous/`.
 
 ## Where things stand (2026-12-05)
 
+- Next, in this order: find why dhcpcd's seccomp filter kills it on
+  m68k (Open issues), since a kernel bug behind it should be fixed
+  before the kernel goes upstream; then the kernel series for
+  linux-m68k (Part 2, step 12), which doesn't need real hardware; real
+  hardware (step 11) whenever a NeXT is at hand. The review's four
+  remaining items and the performance decisions below can go in between.
 - Review (Done, step 24): seven agents reviewed this tree part by part.
   Fixed: scripts that could signal a process that had taken over a stale
   PID (the user's own Previous among them), disks of 4 GB and more that
@@ -88,16 +94,6 @@ directory; emulator patches in `previous/`.
   kernel package updates the kernel it boots. `out/disk.img` got its boot
   partition from the end of swap (now 224 MB); the image before that is
   `out/disk.img.pre-bootpart`.
-- Leftover Previous instances (SIGTERM doesn't reliably stop Previous)
-  shared `out/disk.img`: one ran Debian from 16:54 on 2026-11-10 alongside
-  every later session. They were killed on 2026-11-11. After a journal
-  replay, `e2fsck` found only wrong free block and inode counts and fixed
-  them; the unrepaired image is `out/disk.img.before-fsck`.
-  `out/disk.img.pre-upgrade` checks clean. `scripts/stop-previous.sh` and
-  a check in `run-previous.sh` now prevent this.
-- Retry the full upgrade (`apt-get update && apt-get -y dist-upgrade`) once
-  Debian sid has newer packages; `out/disk.img.pre-upgrade` is the
-  rollback.
 - Committed on 2026-11-11: the kernel as 11 commits by subsystem on
   `next68k-linux` of https://github.com/dannydorazio/linux (local branch
   `next68k`; the Torvalds tree is the `upstream` remote), and this tree on
@@ -377,7 +373,7 @@ New debugging aids:
   `out/ttyB`, and `serial-run.py --port b` drives it, e.g. for a
   `systemd.debug_shell=/dev/ttyPZ1` while the login stays on `ttyPZ0`.
 
-### 9. Hardening (Part 1, step 6, in progress)
+### 9. Hardening (Part 1, step 6)
 
 - **The "unhandled level 3/5 interrupt" messages are gone.** They were
   ordinary interrupt nesting, not lost interrupts. The sequence:
@@ -1543,6 +1539,15 @@ fixed; what was left is under Open issues. Fixed:
   `MACHINE=`, `CPU=68060`, `ND=1` with `ND_BANK=`, `ND_SLOTS=` and
   `I860=`; `DISK=`, `DISK2=` and `NFSROOT=` for other disk images and
   netboot directories.
+- **Two emulators on one disk:** leftover Previous instances (SIGTERM
+  doesn't reliably stop Previous) shared `out/disk.img`: one ran Debian
+  from 16:54 on 2026-11-10 alongside every later session, until they were
+  killed on 2026-11-11. After a journal replay, `e2fsck` found only wrong
+  free block and inode counts and fixed them; the unrepaired image is
+  `out/disk.img.before-fsck`, and `out/disk.img.pre-upgrade` checks
+  clean. `stop-previous.sh` came out of it, and `run-previous.sh` refuses
+  a disk something has open; since step 24 it also locks its disks until
+  Previous exits.
 - **Installer:** `build-installer.sh` (debian-installer for the NeXT,
   `installer/`) and `test-installer.sh` (a whole install in Previous).
 - **Console:** `console.py` (interactive), `serial-run.py` (scripted,
