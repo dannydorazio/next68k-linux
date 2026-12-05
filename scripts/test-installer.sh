@@ -2,8 +2,9 @@
 # Test the installer from build-installer.sh in Previous: install Debian on
 # a blank disk with every question answered (installer/test-preseed.cfg,
 # added to the initrd), on the serial console, then boot the installed
-# disk and log in.  Uses out/installer-test/ only: its own target disk
-# and netboot directory, never out/disk.img.
+# disk and log in.  Uses installer-test/ in RUN's directory only (by
+# default out/installer-test/): its own target disk and netboot
+# directory, never out/disk.img.
 #
 #   MEDIA=net (default): netboot the installer, the target disk at SCSI ID 0
 #   MEDIA=disk: boot the installer's disk (a copy of installer.img) at ID 0,
@@ -12,9 +13,9 @@
 #
 # MACHINE, CPU and FAST are run-previous.sh's (default cube: 64 MB).  SIZE is
 # the target disk in MB (default 2048).  TIMEOUT is in seconds for the
-# install (default 6 hours).  RUN= as for run-previous.sh.  Leaves the
-# installed disk in out/installer-test/target.img, logs in
-# out/installer-test/.
+# install (default 6 hours).  RUN= as for run-previous.sh; two tests at
+# once need different ones.  Leaves the installed disk in
+# installer-test/target.img, logs in installer-test/.
 #
 # The install is timed by the host's clock: the installer's syslog goes to
 # the host over UDP (log_host=10.0.2.2), and install-timeline.py stamps it
@@ -28,8 +29,8 @@ set -e
 top=$(cd "$(dirname "$0")/.." && pwd)
 inst=$top/out/installer
 work=$inst/build
-test=$top/out/installer-test
 run=$top/${RUN:-out}
+test=$run/installer-test
 media=${MEDIA:-net}
 size=${SIZE:-2048}
 timeout=${TIMEOUT:-21600}

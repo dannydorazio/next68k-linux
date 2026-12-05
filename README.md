@@ -307,9 +307,11 @@ port A, as separate instances: use either.
 `./scripts/test-installer.sh` runs a whole install in Previous with every
 question answered (`installer/test-preseed.cfg`) and then boots the result
 and logs in. Its disks, netboot directory and logs go in
-`out/installer-test/`: a blank target disk and its own netboot directory
-(`run-previous.sh`'s `DISK=`, `DISK2=` and `NFSROOT=`); Previous's serial
-ports, PID and settings go where `RUN=` says. `MEDIA=disk` starts the installer from a copy of
+`installer-test/` in the `RUN=` directory (`out/installer-test/` by
+default): a blank target disk and its own netboot directory
+(`run-previous.sh`'s `DISK=`, `DISK2=` and `NFSROOT=`), next to
+Previous's serial ports, PID and settings. Two tests at once need
+different `RUN=`s. `MEDIA=disk` starts the installer from a copy of
 `installer.img` instead. It times the install by the host's clock: the
 installer sends its syslog to the host (`log_host=10.0.2.2`), the test
 answers add the guest's CPU use every 30 s, and
