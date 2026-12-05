@@ -11,7 +11,7 @@ set -e
 top=$(cd "$(dirname "$0")/.." && pwd)
 run=$top/${RUN:-out}
 if pid=$("$top/scripts/previous-pid.sh"); then
-	kill "$pid"
+	kill "$pid" 2>/dev/null || true	# it may have exited since
 	i=0
 	while kill -0 "$pid" 2>/dev/null && [ $i -lt 10 ]; do
 		sleep 1
