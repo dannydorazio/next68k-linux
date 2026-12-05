@@ -96,6 +96,10 @@ booting from disk, the network, the busybox initramfs.
   chroot under qemu-user. `update-disk.sh` and `build-debian.sh` install it
   when it's there; without it X uses modesetting. Rebuild it when Debian's
   X server changes version.
+- `./scripts/build-dockapps.sh`: the wmoiia and wmaapl Window Maker
+  dockapps, from the `tools/` directory of a `../powerbook-debian`
+  checkout (github.com/dannydorazio/powerbook-debian, a private
+  repository), or from another directory named on its command line.
 - macOS Spotlight opens `out/disk.img` for a few seconds after Previous
   has written it, and `run-previous.sh` won't start while it does. Adding
   `out/` to Spotlight's Search Privacy list avoids the wait.

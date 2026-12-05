@@ -19,7 +19,9 @@ fi
 exec docker run --rm --privileged -v "$top":/work next68k-build sh -ec '
 	mkdir /tmp/root
 	mount -o loop,offset=163840 /work/out/disk.img /tmp/root
-	cp -rv --no-preserve=ownership /work/debian-root/. /tmp/root/ | sed "s|^.* -> .*/tmp/root|  |"
+	# not piped to sed: sh -e would miss a failing cp
+	cp -rv --no-preserve=ownership /work/debian-root/. /tmp/root/ > /tmp/copied
+	sed "s|^.* -> .*/tmp/root|  |" /tmp/copied
 	d=/usr/lib/xorg/modules/drivers
 	if [ -f /work/out/xdriver/nextdimension_drv.so ] && [ -d /tmp/root$d ]; then
 		install -v -m 644 /work/out/xdriver/nextdimension_drv.so /tmp/root$d/

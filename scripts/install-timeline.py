@@ -132,7 +132,7 @@ def report(args):
     end = max([e[-1][0] for e in logs.values() if e] + [0])
 
     def at(h):	# guest uptime and CPU counters at host time h, interpolated
-        if not ticks:
+        if len(ticks) < 2:	# nothing to interpolate between
             return None, None
         if h <= ticks[0][0]:
             k = 0
@@ -140,8 +140,6 @@ def report(args):
             k = len(ticks) - 2
         else:
             k = max(i for i in range(len(ticks) - 1) if ticks[i][0] <= h)
-        if k < 0:
-            return None, None
         (h0, g0, c0), (h1, g1, c1) = ticks[k], ticks[k + 1]
         f = (h - h0) / (h1 - h0) if h1 > h0 else 0
         if h <= ticks[0][0] or h >= ticks[-1][0]:

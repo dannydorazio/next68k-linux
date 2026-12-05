@@ -22,6 +22,7 @@ size, and a 256-byte command line.
 import argparse
 import os
 import struct
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +31,18 @@ import mkdisk  # noqa: E402
 BOOTPART_MAGIC = 0x4E58424B    # "NXBK"
 BOOTPART_FMT = ">5I256s"
 KERNEL_OFFSET = 4096
+
+
+def check_unused(disk):
+    """Refuse a disk that something, such as Previous, has open."""
+    try:
+        users = subprocess.run(["lsof", "-t", disk], capture_output=True,
+                               text=True).stdout.split()
+    except FileNotFoundError:
+        return      # no lsof to ask
+    if users:
+        sys.exit("%s is in use by PID %s; power the NeXT off and stop "
+                 "Previous first" % (disk, " ".join(users)))
 
 
 def read_label(f):
@@ -66,6 +79,7 @@ def boot_partition(f, label):
 
 
 def setup(args):
+    check_unused(args.disk)
     with open(args.disk, "r+b") as f:
         label = read_label(f)
         secsize, front, total = geometry(label)
@@ -123,6 +137,7 @@ def kernel(args):
     if len(cmdline) >= 256:
         sys.exit("command line too long")
 
+    check_unused(args.disk)
     ioff = (KERNEL_OFFSET + len(kdata) + 4095) & ~4095 if idata else 0
     hdr = struct.pack(BOOTPART_FMT, BOOTPART_MAGIC, KERNEL_OFFSET, len(kdata),
                       ioff, len(idata), cmdline)
