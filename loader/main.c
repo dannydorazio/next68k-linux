@@ -237,23 +237,26 @@ int loader_main(void *mg, u32 rom_vbr, const char *rom_arg)
 	printf("ROM: mg %08x vbr %08x sp %08x\n", (u32)mg, rom_vbr, sp);
 	printf("ROM boot command: %s\n", rom_arg ? rom_arg : "");
 
+	printf("Memory:\n");
+	size_memory(mg, type);
+	if (!nchunks || chunks[0].addr != NEXT_RAMBASE) {
+		printf("error: no memory in bank 0\n");
+		return 0;
+	}
+
 	image_end = (u32)_start + pl->image_size;
 	if (booted_from_disk(mg, rom_arg)) {
+		/* below the ROM's stack, which this runs on */
+		u32 limit = sp - 0x1000 < low_end ? sp - 0x1000 : low_end;
+
 		data_cache_off(is_040);
 		pl = disk_load(is_040, is_turbo, rom_arg,
-			       ALIGN_UP((u32)&_payload, 4096), &image_end);
+			       ALIGN_UP((u32)&_payload, 4096), limit, &image_end);
 		if (!pl)
 			return 0;
 	} else if (pl->magic != PAYLOAD_MAGIC) {
 		printf("error: no kernel appended to the loader (bad payload magic %08x)\n",
 		       pl->magic);
-		return 0;
-	}
-
-	printf("Memory:\n");
-	size_memory(mg, type);
-	if (!nchunks || chunks[0].addr != NEXT_RAMBASE) {
-		printf("error: no memory in bank 0\n");
 		return 0;
 	}
 

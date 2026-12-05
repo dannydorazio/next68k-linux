@@ -37,6 +37,7 @@ struct segment {
 
 static int target, lun;
 static u32 bsize;
+static u32 mem_limit;	/* where the free memory ends */
 
 static u32 get32(const u8 *p)
 {
@@ -60,6 +61,18 @@ static int disk_read(u32 lba, u32 pos, u32 len, void *buf)
 	}
 	return scsi_read(target, lun, bsize, lba + pos / bsize,
 			 ALIGN_UP(len, bsize) / bsize, buf);
+}
+
+/* disk_read() to memory at addr, if that much fits below mem_limit */
+static int load(u32 part, u32 pos, u32 len, u32 addr)
+{
+	if (addr > mem_limit || len > mem_limit - addr ||
+	    ALIGN_UP(len, bsize) > mem_limit - addr) {
+		printf("error: not enough memory: %u bytes at %08x, free memory ends at %08x\n",
+		       len, addr, mem_limit);
+		return -1;
+	}
+	return disk_read(part, pos, len, (void *)addr);
 }
 
 /* "sd(count,lun,part)": the count-th disk, as in the ROM's boot command */
@@ -182,11 +195,12 @@ static int read_elf_segments(u32 part, u32 elf_pos, u8 *buf,
 }
 
 /*
- * Read the kernel and initrd into memory at dst, laid out like a netboot
- * payload, which this returns.  *end is set to the end of the data.
+ * Read the kernel and initrd into memory from dst up to limit, laid out
+ * like a netboot payload, which this returns.  *end is set to the end of
+ * the data.
  */
 const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
-				u32 dst, u32 *end)
+				u32 dst, u32 limit, u32 *end)
 {
 	struct payload *pl = (struct payload *)dst;
 	struct bootpart *bp;
@@ -198,6 +212,7 @@ const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
 
 	/* scratch space for the label and headers, past the payload header */
 	buf = (u8 *)ALIGN_UP(dst + sizeof(*pl), 4096);
+	mem_limit = limit;
 
 	scsi_init(is_040, is_turbo);
 	if (find_disk(rom_arg))
@@ -245,8 +260,8 @@ const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
 	printf("Loading the kernel");
 	for (i = 0; i < nseg; i++) {
 		if (seg[i].filesz &&
-		    disk_read(part, kernel_pos + seg[i].offset, seg[i].filesz,
-			      (void *)(image + seg[i].vaddr - low)))
+		    load(part, kernel_pos + seg[i].offset, seg[i].filesz,
+			 image + seg[i].vaddr - low))
 			return NULL;
 		if (seg[i].vaddr + seg[i].filesz > top)
 			top = seg[i].vaddr + seg[i].filesz;
@@ -285,8 +300,7 @@ const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
 		u32 initrd = ALIGN_UP(*end + bsize, 4096);
 
 		printf("Loading the initrd (%u bytes)\n", pl->initrd_size);
-		if (disk_read(part, initrd_pos, pl->initrd_size,
-			      (void *)initrd))
+		if (load(part, initrd_pos, pl->initrd_size, initrd))
 			return NULL;
 		pl->initrd_offset = initrd - dst;
 		*end = initrd + pl->initrd_size;

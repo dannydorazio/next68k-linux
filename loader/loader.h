@@ -96,7 +96,7 @@ extern const char _start[], trampoline[], trampoline_end[];
 extern const struct payload _payload;
 
 const struct payload *disk_load(int is_040, int is_turbo, const char *rom_arg,
-				u32 dst, u32 *end);
+				u32 dst, u32 limit, u32 *end);
 
 void scsi_init(int is_040, int is_turbo);
 int scsi_cmd(int target, int lun, const u8 *cdb, int cdb_len,
