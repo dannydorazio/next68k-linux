@@ -16,8 +16,9 @@
 # logged to out/serial-a.log.  The second port (channel B, ttyPZ1) is on
 # out/ttyB and logged to out/serial-b.log.  scripts/sysrq.sh sends a magic
 # SysRq.  scripts/input.sh types on the NeXT's keyboard and moves its mouse
-# (through the FIFO out/input).  scripts/stop-previous.sh stops it; it
-# refuses to start while anything has one of its disk images open.
+# (through the FIFO out/input).  scripts/stop-previous.sh stops it.  It
+# refuses to start while anything has one of its disk images open, or
+# while another Previous runs with the same RUN=.
 #
 # MACHINE picks the emulated machine: cube (default; NeXTcube, 68040,
 # 64 MB), station (NeXTstation, 32 MB), color (NeXTstation Color, 32 MB),
@@ -137,17 +138,47 @@ if [ "$DISK2" ]; then
 fi
 nfsroot=$(abspath "${NFSROOT:-$top/out/nfsroot}")
 
-# Two machines on one disk image corrupt it.
-for disk in "$disk0" $disk1; do
-	if users=$(lsof -t "$disk" 2>/dev/null); then
-		echo "$disk is in use by PID $(echo $users)." >&2
-		echo "Stop that first (scripts/stop-previous.sh)." >&2
-		exit 1
-	fi
-done
+# Two machines on one disk image corrupt it, and two on one RUN= share
+# its logs and PID file.  lsof finds anything that has a disk open, but
+# not another run-previous.sh that checked at the same moment and whose
+# Previous hasn't opened the disk yet.  So this script then locks each
+# disk and the RUN= directory's previous.lock (flock, which Previous
+# doesn't use; a disk that doesn't exist yet is left to Previous) and
+# runs again with the locks held, which exec passes on to Previous: they
+# last until it exits, and lsof shows them meanwhile.
+if [ -z "$RUN_PREVIOUS_LOCKED" ]; then
+	for disk in "$disk0" $disk1; do
+		if users=$(lsof -t "$disk" 2>/dev/null); then
+			echo "$disk is in use by PID $(echo $users)." >&2
+			echo "Stop that first (scripts/stop-previous.sh)." >&2
+			exit 1
+		fi
+	done
+	mkdir -p "$run"
+	: >> "$run/previous.lock"
+	RUN_PREVIOUS_LOCKED=1 exec python3 -c '
+import fcntl, os, sys
+for path in sys.argv[2:]:
+    if not os.path.exists(path):
+        continue
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("%s is in use by another run-previous.sh" % path)
+    os.set_inheritable(fd, True)
+os.execv("/bin/sh", ["sh", sys.argv[1]])
+' "$0" "$run/previous.lock" "$disk0" $disk1
+fi
+unset RUN_PREVIOUS_LOCKED
+
+# for the right-hand side of sed's s|||: paths may hold \, & or |
+esc() {
+	printf '%s\n' "$1" | sed 's/[\\&|]/\\&/g'
+}
 
 mkdir -p "$run" "$cfgdir" "$nfsroot/private/tftpboot"
-sed -e "s|@RUN@|$run|g" -e "s|@MACHINETYPE@|$machinetype|" -e "s|@NBIC@|$nbic|" \
+sed -e "s|@RUN@|$(esc "$run")|g" -e "s|@MACHINETYPE@|$machinetype|" -e "s|@NBIC@|$nbic|" \
 	-e "s|@COLOR@|$color|" -e "s|@BANK@|$bank|" \
 	-e "s|@BOOTDEV@|$bootdev|" -e "s|@ETHERNET@|$ethernet|" \
 	-e "s|@TURBO@|$turbo|" -e "s|@CPULEVEL@|$cpulevel|" \
@@ -155,9 +186,9 @@ sed -e "s|@RUN@|$run|g" -e "s|@MACHINETYPE@|$machinetype|" -e "s|@NBIC@|$nbic|" 
 	-e "s|@RTC@|$rtc|" -e "s|@DSPMEM@|$dspmem|" \
 	-e "s|@ND0@|$nd0|" -e "s|@ND1@|$nd1|" -e "s|@ND2@|$nd2|" \
 	-e "s|@NDBANK@|$ndbank|" \
-	-e "s|@DISK0@|$disk0|" -e "s|@DISK1@|$disk1|" \
+	-e "s|@DISK0@|$(esc "$disk0")|" -e "s|@DISK1@|$(esc "$disk1")|" \
 	-e "s|@DISK1TYPE@|$disk1type|" -e "s|@DISK1IN@|$disk1in|" \
-	-e "s|@NFSROOT@|$nfsroot|" \
+	-e "s|@NFSROOT@|$(esc "$nfsroot")|" \
 	-e "s|@SCREENSLOT@|$screenslot|" \
 	"$top/previous/previous.cfg.in" > "$cfgdir/previous.cfg"
 : > "$run/serial-a.log"
