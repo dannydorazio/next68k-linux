@@ -355,8 +355,11 @@ nfsmount 10.0.2.254:/ /mnt \
 3. `head.S` maps the device space at `0xf0000000` and drives the SCC for the
    early console.
 
-The kernel command line is `earlyprintk console=ttyPZ0,9600` plus anything
-after the boot file in the ROM boot command, e.g. `b en()boot debug`.
+The kernel command line is the one built into the netboot image
+(`build-image.sh CMDLINE=`) or written to the boot partition
+(`nextboot.py kernel --cmdline`, or the kernel hook on the NeXT). The ROM
+passes nothing after the boot file: `b en()boot debug` reaches the loader
+as `en()boot`.
 
 ## Status
 

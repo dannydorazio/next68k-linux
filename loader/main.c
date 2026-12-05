@@ -221,8 +221,7 @@ int loader_main(void *mg, u32 rom_vbr, const char *rom_arg)
 		       type == NEXT_MODEL_TURBO_COLOR ||
 		       type == NEXT_MODEL_CUBE_TURBO;
 	const u8 *ether = MON(const u8 *, mg, MG_clientetheraddr);
-	const char *extra_args = NULL;
-	char cmdline[PAYLOAD_CMDLINE_MAX * 2];
+	char cmdline[PAYLOAD_CMDLINE_MAX];	/* the kernel's COMMAND_LINE_SIZE */
 	struct handoff h;
 	u32 image_end, kernel_dst, kernel_end, tramp, tramp_len, initrd_dst = 0;
 	u32 sp;
@@ -275,28 +274,11 @@ int loader_main(void *mg, u32 rom_vbr, const char *rom_arg)
 	kernel_end = kernel_dst + pl->kernel_memsize;
 
 	/*
-	 * Command line: the built-in part, then anything that follows the
-	 * boot file in the ROM boot command, as in "b en()boot root=...".
+	 * Command line: the image's or the boot partition's.  The ROM passes
+	 * nothing after the boot file ("b en()boot debug" gives "en()boot").
 	 */
 	memcpy(cmdline, pl->cmdline, PAYLOAD_CMDLINE_MAX);
 	cmdline[PAYLOAD_CMDLINE_MAX - 1] = 0;
-	if (rom_arg) {
-		extra_args = rom_arg;
-		while (*extra_args && *extra_args != ' ')
-			extra_args++;
-		while (*extra_args == ' ')
-			extra_args++;
-	}
-	if (extra_args && *extra_args) {
-		u32 n = strlen(cmdline);
-		u32 m = strlen(extra_args);
-
-		if (n + 1 + m < sizeof(cmdline)) {
-			if (n)
-				cmdline[n++] = ' ';
-			memcpy(cmdline + n, extra_args, m + 1);
-		}
-	}
 
 	bi_add_u32(BI_MACHTYPE, MACH_NEXT);
 	bi_add_u32(BI_CPUTYPE, is_060 ? CPU_68060 : is_040 ? CPU_68040 : CPU_68030);
