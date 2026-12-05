@@ -21,6 +21,7 @@ PAYLOAD_CMDLINE_MAX = 256
 PAYLOAD_FMT = ">8I%ds" % PAYLOAD_CMDLINE_MAX
 AOUT_MIDMAG = 0x00870107    # mid 0x87 (m68k), OMAGIC
 BOOTBLOCK_MAX = 64 * 1024   # the two copies are 64 KB apart
+NETBOOT_MAX = 16 << 20      # the ROM's TFTP times out on bigger images
 
 
 def align(n, a):
@@ -134,6 +135,9 @@ def main():
     if initrd:
         payload[initrd_offset:initrd_offset + len(initrd)] = initrd
 
+    if 32 + image_size > NETBOOT_MAX:
+        sys.exit("image of %d bytes: the ROM netboots no more than %d"
+                 % (32 + image_size, NETBOOT_MAX))
     aout = struct.pack(">8I", AOUT_MIDMAG, image_size, 0, 0, 0, entry, 0, 0)
     with open(args.output, "wb") as f:
         f.write(aout)
