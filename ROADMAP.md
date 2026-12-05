@@ -7,7 +7,7 @@ work upstream.
 Kernel work lives on the `next68k` branch of `../linux`; tooling in this
 directory; emulator patches in `previous/`.
 
-## Where things stand (2026-12-04)
+## Where things stand (2026-12-05)
 
 - Review (Done, step 24): seven agents reviewed this tree part by part.
   Fixed: scripts that could signal a process that had taken over a stale
@@ -27,9 +27,9 @@ directory; emulator patches in `previous/`.
   instead of 14 (90 minutes instead of 160 in Previous at `FAST=8`). Open
   decisions: IPv6 off, password hashing rounds, journal on disk or in
   memory, a prebuilt base system for the installer.
-- Part 1, steps 1–5: done. Step 6: done except the overnight soak, which
-  is postponed (run `scripts/soak-server.sh` on the host and
-  `tests/soak.sh` on the NeXT, at `FAST=0`).
+- Part 1, steps 1–6: done. The overnight soak ran 8 hours at `FAST=0`
+  on a NeXTcube: 84 rounds, no failures, no new kernel warnings (Done,
+  step 24).
 - Part 2, step 7 (framebuffer): done (Done, step 11). Monochrome and
   Color displays, the framebuffer console and userspace DRM, all checked
   on screenshots of the emulated screen. Debian on a 32 MB machine used to
@@ -183,8 +183,6 @@ delete it here.
   few seconds, and `run-previous.sh` refuses to start meanwhile. Wait, or
   keep `out/` out of Spotlight (System Settings, Spotlight, Search
   Privacy). Seen in step 20.
-- **Overnight soak test** postponed: `scripts/soak-server.sh` on the host,
-  `tests/soak.sh` on the NeXT, at `FAST=0`. Part 1, step 6.
 - **Full Debian upgrade:** retry `apt-get update && apt-get -y
   dist-upgrade` once sid has newer packages; `out/disk.img.pre-upgrade` is
   the rollback. Step 10.
@@ -1488,6 +1486,18 @@ fixed; what was left is under Open issues. Fixed:
   Mac app to the front. `run-previous.sh` sets the SDL 3 hints that leave
   it behind the app in use: the frontmost app stayed the same while
   Previous started, and its window still draws (`screenshot.sh`).
+- **The overnight soak** (Part 1, step 6, postponed until now) ran
+  `tests/soak.sh` for 8 hours on `out/disk.img` at `FAST=0` (NeXTcube,
+  64 MB, the current kernel), against `scripts/soak-server.sh`: 84
+  rounds, 0 failures. Each round downloads 20 MB from the host, copies it
+  to disk and checks both, and reads 32 MB from `sda1`; one in six also
+  runs `apt-get -s dist-upgrade`. Plain rounds took about 200 s (median
+  202) and the 14 apt rounds 861–919 s, with no drift from the first hour
+  to the last.
+  The kernel log kept the 4 warnings it had at boot (drive cache, no
+  memory protection, systemd's BPF firewall twice). 12 MB of swap in use
+  at the end; the guest then powered off normally. The installer test
+  ran alongside for part of it.
 - Smaller: the loader's Makefile rebuilds after a change to the kernel's
   bootinfo headers; `build-tests.sh` leaves out `xbench`, which needs X;
   `build-i860-binutils.sh` is executable; Previous's log goes in the
@@ -1624,7 +1634,7 @@ the Cube.
   is no carrier to report).
 - ~~Speed: PID 1's CPU use~~ (not a problem at idle).
 - ~~Interrupts: NMI; "unhandled level 3/5 interrupt" messages~~ (done).
-- Soak test (`tests/soak.sh`).
+- ~~Soak test (`tests/soak.sh`)~~ (done: 8 hours, no errors; Done, step 24).
 
 *Done when:* an overnight soak (apt upgrades plus disk and network load)
 leaves no errors in `dmesg`.
