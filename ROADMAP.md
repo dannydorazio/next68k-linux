@@ -121,12 +121,6 @@ delete it here.
   - Patch 0011: a bus error outside the MMU on the 68060 reports an FSLW
     with neither RE nor WE, so Linux takes it for an access error rather
     than a fault, and exception fixups don't run.
-  - `run-previous.sh` checks the disk with `lsof` before Previous opens
-    it, so two runs started at the same moment on one disk both pass.
-    A second start on the same `RUN=` with another `DISK=` takes over the
-    first's PID and logs. Paths with `&` or `|` break its `sed`.
-  - `test-installer.sh` always uses `out/installer-test/`, so two runs
-    with different `RUN=` destroy each other's disks.
   - X driver, once it gives up on the i860: the drawing in hand is
     dropped; `READY` stays set, so each X restart waits 10 s again; the
     i860 isn't stopped, and the 10 s count guest time, which runs ahead
@@ -134,15 +128,6 @@ delete it here.
   - next-installer keeps an earlier attempt's `root=` after going back to
     partition another disk; a reinstall whose kernel hook did nothing
     passes the `NXBK` check on the old boot partition.
-  - `soak.sh` counts kernel warnings by `dmesg` lines, a count that goes
-    down once the ring wraps; it and `time-download.sh` share port 8765.
-    Its `fetch` doesn't check the HTTP status, so a 404 page passes as
-    `big.md5` ("fetch checksum ok", seen in Previous).
-  - `update-disk.sh` hides a failing `cp` behind its pipe to `sed`;
-    `nextboot.py` writes the disk without checking that Previous has it
-    open; `install-timeline.py` fails with a single CPU sample;
-    `build-dockapps.sh` needs `../powerbook-debian`, which
-    `docs/setup.md` doesn't list.
 - **dhcpcd is killed by its seccomp filter** ("Bad system call") on m68k,
   so Debian's ifupdown can't get a DHCP lease on the NeXT; the installer
   and the image use systemd-networkd instead. Whether the filter lacks an
@@ -1498,6 +1483,41 @@ fixed; what was left is under Open issues. Fixed:
   memory protection, systemd's BPF firewall twice). 12 MB of swap in use
   at the end; the guest then powered off normally. The installer test
   ran alongside for part of it.
+- **Scripts the review left** (the first round went in above):
+  - `run-previous.sh` checked the disks with `lsof` before Previous
+    opened them, so two runs started at the same moment on one disk both
+    passed, and a second start on the same `RUN=` with another disk took
+    over the first's PID file and logs. It now also takes an `flock` on
+    each disk and on the run's `previous.lock` (Previous itself never
+    locks files) and keeps them through `exec` into Previous, until it
+    exits. Tested with the real Previous on the NeXTcube: a start on its
+    disk and one on its `RUN=` are refused and leave its log and PID
+    alone; with a stand-in for Previous, of two starts at the same moment
+    one is refused. Paths with `\`, `&` or `|` broke its `sed`; a
+    `DISK=` and `NFSROOT=` with `&` and `|` now reach `previous.cfg`
+    intact.
+  - `soak.sh` counted kernel warnings by `dmesg` lines, which go down once
+    the log buffer is full; it now remembers the last warning's timestamp
+    (and how many lines share it) and reports the lines after it (tested
+    with mawk, which the NeXT has, and the Mac's awk, including an
+    8-hour timestamp, which awk's default number format would round). Its
+    `fetch` took a 404 page for `big.md5`; it now wants a 200, and the
+    soak stops when it has no checksum. `soak-server.sh` moved to port
+    8766, off `time-download.sh`'s 8765. On the NeXTcube at `FAST=8`: a
+    warning written to `/dev/kmsg` mid-round was reported once and
+    counted as a failure; a server without the files gave "GET /big.md5:
+    HTTP/1.0 404 File not found" and stopped the soak; a round with apt
+    against `soak-server.sh` passed, not counting that warning again.
+  - `test-installer.sh` used `out/installer-test/` whatever the `RUN=`,
+    so two tests at once destroyed each other's disks; it now uses
+    `installer-test/` in the `RUN=` directory (checked up to the start
+    of Previous: `out/installer-test/` stayed untouched).
+  - `update-disk.sh` piped `cp` to `sed`, which hid a failed copy from
+    `sh -e`; `nextboot.py` wrote a disk without checking that nothing
+    had it open, and now refuses one that `lsof` lists;
+    `install-timeline.py` failed with a single CPU sample and now leaves
+    the CPU columns empty; `docs/setup.md` lists `../powerbook-debian`,
+    which `build-dockapps.sh` needs.
 - Smaller: the loader's Makefile rebuilds after a change to the kernel's
   bootinfo headers; `build-tests.sh` leaves out `xbench`, which needs X;
   `build-i860-binutils.sh` is executable; Previous's log goes in the
