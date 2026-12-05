@@ -169,6 +169,10 @@ printf '%s\n' "$disk0" $disk1 > "$run/previous.disks"	# for stop-previous.sh
 
 export PREVIOUS_FAST_FORWARD=${FAST:-8}
 export PREVIOUS_I860_SPEED=${I860:-1}
+# Leave the desktop alone: Previous's windows open behind the app in use
+# instead of taking the focus (SDL 3's hints).
+export SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0 \
+	SDL_WINDOW_ACTIVATE_WHEN_RAISED=0
 
 HOME="$home" \
 PREVIOUS_SCC_A_LOG="$run/serial-a.log" \
