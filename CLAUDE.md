@@ -102,6 +102,12 @@ failed link (an `undefined reference`) leaves the old `vmlinux`, which
 - **Spotlight opens `out/disk.img`** for a few seconds after Previous has
   written it (`mdworker_shared` in `lsof`), and `run-previous.sh` then
   refuses to start: wait for it rather than stopping it.
+- **Colima's VM keeps files open** that a container used, disk images
+  included, so `run-previous.sh` refuses one Docker has just written:
+  `colima ssh -- sudo sh -c 'sync; echo 2 > /proc/sys/vm/drop_caches'`
+  releases them (`docs/setup.md`).
+- **Netboot images over 16 MiB don't load**: the ROM stops at "tftp:
+  timeout" with nothing on the serial port (`ROADMAP.md`, Open issues).
 - **`out/serial-a.log` is cleared when Previous starts**: anything that
   waits on it right after a start may see the previous run's lines.
   `serial-run.py` without `--login` types into a login prompt.

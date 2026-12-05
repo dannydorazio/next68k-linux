@@ -8,7 +8,12 @@ assume the checkouts below sit side by side, e.g. in `~/git`.
 
 - **Docker** (Docker Desktop): every cross build runs in the `next68k-build`
   container. `build-debian.sh` and `update-disk.sh` use `--privileged` (loop
-  mounts, binfmt).
+  mounts, binfmt). Colima works too (`brew install colima docker`, then
+  `colima start --vm-type vz --cpu 8 --memory 16 --mount-type virtiofs
+  --mount "$HOME:w"`), but its VM keeps the host files a container used
+  open, so `run-previous.sh` refuses a disk image Docker has just written
+  until `colima ssh -- sudo sh -c 'sync; echo 2 > /proc/sys/vm/drop_caches'`
+  lets go of them.
 - **Homebrew**: `brew install cmake sdl3 libpng subversion gnupg` for
   Previous and the checks below.
 - Python 3, `curl`, `lsof` (macOS has them).

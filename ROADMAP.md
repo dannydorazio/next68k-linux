@@ -13,8 +13,9 @@ directory; emulator patches in `previous/`.
   Fixed: scripts that could signal a process that had taken over a stale
   PID (the user's own Previous among them), disks of 4 GB and more that
   didn't boot, initrd sizes the loader refused, tests that passed on a
-  failure, and a dozen smaller bugs. The loader, test and X driver
-  changes still need a build in Docker and a boot in Previous. What the
+  failure, and a dozen smaller bugs. All of it built in Docker and tested
+  in Previous. The testing found that the installer no longer netboots:
+  its image has outgrown the 16 MiB the ROM loads (Open issues). What the
   review found and left is under Open issues.
 - Performance (Done, step 23): the audit in
   `docs/performance-audit.md`, then a first round of fixes. The image
@@ -111,6 +112,18 @@ Known problems and loose ends, newest first. Each says where it was found;
 when one is fixed, move what was learned into that step's Done section and
 delete it here.
 
+- **Netboot images over 16 MiB don't load**, so the installer no longer
+  netboots (found testing step 24). The ROM stops with "tftp: timeout"
+  before the loader runs: an image of 16,775,000 bytes loads, one of
+  16,785,000 doesn't (NeXTcube, ROM 2.5). Previous's TFTP server counts
+  512-byte blocks in an unsigned 16-bit number and reads at an `int`
+  offset, so the limit is probably the ROM's, and then real hardware's
+  too. The installer's image is 17,215,637 bytes: the kernel grew to 6.9
+  MB with `-O2` (step 23), and its initrd is 10.3 MB. `test-installer.sh`
+  passes with `MEDIA=disk` (step 24); the default `MEDIA=net` stops at
+  the ROM.
+  Ways out: a smaller kernel for the installer, an initrd the loader
+  fetches itself, or xz (255 s to unpack instead of 49, step 22).
 - **Left from the review** (step 24), each checked against the code:
   - Patch 0008's idle stop jumps to the next event before it delivers an
     interrupt that was already pending when the guest ran STOP, so the
@@ -137,6 +150,8 @@ delete it here.
     passes the `NXBK` check on the old boot partition.
   - `soak.sh` counts kernel warnings by `dmesg` lines, a count that goes
     down once the ring wraps; it and `time-download.sh` share port 8765.
+    Its `fetch` doesn't check the HTTP status, so a 404 page passes as
+    `big.md5` ("fetch checksum ok", seen in Previous).
   - `update-disk.sh` hides a failing `cp` behind its pipe to `sed`;
     `nextboot.py` writes the disk without checking that Previous has it
     open; `install-timeline.py` fails with a single CPU sample;
@@ -1387,31 +1402,43 @@ fixed; what was left is under Open issues. Fixed:
   which accepts the PID only if that process has the run's
   `serial-a.log` open. Tested with a stand-in Previous and with a `sleep`
   behind a stale PID: the `sleep` survives every script, and the
-  stand-in is signalled and stopped.
+  stand-in is signalled and stopped. In Previous: every script works on
+  the running emulator, and refuses one whose PID another `RUN=`'s
+  `previous.pid` names. `stop-previous.sh` also no longer fails when
+  Previous exits just before it is signalled.
 - **`boot-wait.sh`** read the last run's PID and serial log when
   `run-previous.sh` refused to start because the disk was in use, and
   reported that old boot. It now waits for `run-previous.sh`'s own PID
-  and stops waiting when Previous exits.
+  and stops waiting when Previous exits. In Previous, with the disk in
+  use, it printed the refusal and failed at once.
 - **Disks of 4 GB and more didn't boot.** The loader kept disk byte
   offsets in 32 bits, and the installer puts the boot partition at the
   end of the disk. The loader now addresses the partition by block.
   Tested with `disk.c` built on the host, against disks of 2 to 64 GB
   labelled by `nextlabel` and blocks of 512 to 2048 bytes: on 8 GB the
-  old code read zeros where the kernel's header is. Not yet booted in
-  Previous.
-- **Initrd sizes the loader refused.** The loader stopped with "ROM stack
-  is in the way" for about 4% of initrd sizes (9% on a Turbo), those
-  whose last page came within 4 KB of the ROM's stack. It now puts the
-  initrd below the stack instead. Checked on a model of the placement
-  for all 4096 remainders.
+  old code read zeros where the kernel's header is. In Previous, an 8 GB
+  Debian disk (`mkdisk.py`, boot partition at block 16709952) boots from
+  its boot blocks on a NeXTcube to a login.
+- **Initrd sizes the loader refused** when booting from disk. The ROM's
+  stack is deeper then (`sp` 0x07ffef5c on a 64 MB NeXTcube, 0x0bffee88
+  on a Turbo, against 0x07fff2f0 netbooting), and reaches below the 8 KB
+  kept for the ROM, so the loader stopped with "ROM stack is in the way"
+  for the initrds whose last page came within 4 KB of it: 164 of the 4096
+  size remainders on a NeXTcube, 376 on a Turbo. It now puts the initrd
+  below the stack instead. Booted in Previous from disk with a
+  954368-byte initrd (a multiple of 4096, which the old loader refused):
+  it went to 0x07f14000, under the stack, and the kernel unpacked it.
 - **`build-disk.sh FORCE=1`** moved `out/disk.img` over `disk.img.old`
   before it checked its inputs, so a typo or a missing
   `debian-root.img` lost the backup. It checks first, and refuses while
   the disk is open.
 - **`test-installer.sh`** said "Done" when the installed system panicked
   or gave no shell, and failed with a `RUN=` directory that didn't exist
-  yet.
-- **`serial-run.py`** exits 1 when a command times out. With `--login`
+  yet. With `MEDIA=disk` (netbooting hits the 16 MiB limit, Open
+  issues), it installed in 82 minutes, and the installed disk booted to
+  a login with no failed units.
+- **`serial-run.py`** exits 1 when a command times out (checked in
+  Previous). With `--login`
   it no longer waits three timeouts for a `login:` when a kernel line
   came after the root prompt (45 minutes in `time-download.sh`).
 - **`patches.py`** ran `patch` without `-f`. When the later patches
@@ -1426,10 +1453,21 @@ fixed; what was left is under Open issues. Fixed:
   never tried its six values (seen in the built binary); its `uname`
   wrote 390 bytes into a 256-byte buffer. `forkabrt` didn't look at how
   its children ended. `soak.sh` checked the last round's file when a
-  download failed. The C tests haven't been rebuilt yet.
-- **X driver.** Shutting X down from a text console waited 10 s for a
-  ring position the console had since moved past, then logged that the
-  i860 had stopped. `nd_sync` now does nothing while X is switched away.
+  download failed. Rebuilt, `regcheck` loads `fp0` before the `moveml`,
+  and `cascheck`, `regcheck`, `forkabrt` and `rwlock` pass on a
+  NeXTcube with the current kernel; `soak.sh` passes a round
+  against `soak-server.sh`, and against a server without the file
+  reports the download failed and skips the disk check.
+- **X driver.** Stopping X from a text console hung. `nd_wait` waited
+  for a ring position the console had since moved past, and gives up
+  only once the i860 has taken no command for 10 s; it never logged that
+  it gave up, presumably because the console kept the i860 busy. With
+  the old driver, `systemctl stop xdm` from
+  tty1 took 104 s: systemd killed X at 90 s, and the xdm it killed kept
+  a lock that stopped xdm from starting again until a reboot. `nd_sync`
+  now does nothing while X is switched away: the same stop takes 12.5 s
+  and X exits normally, and X switched to tty1 and back still draws
+  (`xbench`). NeXTcube with a NeXTdimension, `FAST=8`.
 - Smaller: the loader's Makefile rebuilds after a change to the kernel's
   bootinfo headers; `build-tests.sh` leaves out `xbench`, which needs X;
   `build-i860-binutils.sh` is executable; Previous's log goes in the
