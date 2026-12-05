@@ -37,7 +37,7 @@ timeout=${TIMEOUT:-21600}
 logport=$(python3 -c 'import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 cmdline="console=ttyPZ0,9600 priority=critical log_host=10.0.2.2 log_port=$logport"
 
-[ -f "$work/initrd.gz" ] || { echo "no installer: run build-installer.sh" >&2; exit 1; }
+[ -f "$work/initrd.zst" ] || { echo "no installer: run build-installer.sh" >&2; exit 1; }
 if pid=$("$top/scripts/previous-pid.sh"); then
 	echo "Previous is running (PID $pid): stop it first" >&2
 	exit 1
@@ -47,7 +47,7 @@ rm -rf "$test"
 mkdir -p "$run" "$test/nfsroot/private/tftpboot" "$test/preseed"
 
 # The answers, as /preseed.cfg in a second cpio archive after the
-# installer's, in the same gzip stream: the kernel unpacks both.  The
+# installer's, in the same zstd stream: the kernel unpacks both.  The
 # installer loads it after its own defaults, and with it runs only on the
 # serial console.
 disk=sda
@@ -56,8 +56,8 @@ sed "s|^d-i next-partitioner/disk select .*|d-i next-partitioner/disk select $di
 	"$top/installer/test-preseed.cfg" > "$test/preseed/preseed.cfg"
 docker run --rm -v "$work":/work -v "$test":/test next68k-build sh -ec '
 	cd /test/preseed
-	{ gzip -dc /work/initrd.gz; echo preseed.cfg | cpio -o -H newc --quiet -R 0:0; } |
-		gzip -9 > /test/initrd'
+	{ zstd -dcq /work/initrd.zst; echo preseed.cfg | cpio -o -H newc --quiet -R 0:0; } |
+		zstd -19 -q > /test/initrd'
 
 
 truncate -s ${size}M "$test/target.img" 2>/dev/null ||

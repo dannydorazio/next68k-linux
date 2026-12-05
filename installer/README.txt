@@ -33,7 +33,7 @@ Files
   boot              the installer as one netboot image: loader, kernel
                     and installer
   installer.img     a disk image that boots the installer
-  initrd.gz, vmlinuz, bootblock, linux-image-*.deb
+  initrd.zst, vmlinuz, bootblock, linux-image-*.deb
                     the parts, if you'd rather put them together yourself
   MANIFEST          what this was built from, and every installer
                     component's version

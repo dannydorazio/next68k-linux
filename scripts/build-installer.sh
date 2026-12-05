@@ -8,7 +8,7 @@
 #                     named "Debian installer"; the installer won't offer
 #                     it as a target): for a SCSI emulator such as
 #                     BlueSCSI, or Previous
-#   initrd.gz, vmlinuz, bootblock, linux-image-*.deb  the pieces
+#   initrd.zst, vmlinuz, bootblock, linux-image-*.deb  the pieces
 #   README.txt, MANIFEST, SHA256SUMS
 #   next68k-debian-installer-DATE.tar.xz  all of the above, to pass on
 #
@@ -187,12 +187,12 @@ docker run --rm -v "$tree":/tree -v "$work":/out -v "$out":/inst next68k-build \
 		--packages /tree/installer/packages --local /out/udebs \
 		--cache /inst/cache --tree /tmp/tree \
 		--version "next68k-$date" --manifest /out/udebs.list \
-		-o /out/initrd.gz
+		-o /out/initrd.zst
 
 echo "Making the netboot image and the installer disk"
 docker run --rm $linux_mount -v "$tree":/tree -v "$work":/out next68k-build sh -ec "
 	make -s -C /tree/loader LINUX=$linux_src image KERNEL=/out/kernel/vmlinux \
-		INITRD=/out/initrd.gz CMDLINE='$cmdline' OUTPUT=/out/boot
+		INITRD=/out/initrd.zst CMDLINE='$cmdline' OUTPUT=/out/boot
 	rm -rf /out/deb && dpkg-deb -x /out/kernel/linux-image-*.deb /out/deb
 	cp /out/deb/boot/vmlinuz-* /out/vmlinuz
 
@@ -201,15 +201,15 @@ docker run --rm $linux_mount -v "$tree":/tree -v "$work":/out next68k-build sh -
 	mkdir -p /out/disk-a && cp /tree/installer/README.txt /out/disk-a/
 	mke2fs -q -t ext4 -L installer -d /out/disk-a /out/disk-a.img 4M
 	k=\$(stat -c %s /out/vmlinuz)
-	i=\$(stat -c %s /out/initrd.gz)
+	i=\$(stat -c %s /out/initrd.zst)
 	mb=\$(( (k + i) / 1048576 + 2 ))
 	python3 /tree/scripts/mkdisk.py -o /out/installer.img --name 'Debian installer' \
 		--boot \$mb --bootblock /out/bootblock /out/disk-a.img:ext4 > /dev/null
 	python3 /tree/scripts/nextboot.py kernel /out/installer.img /out/vmlinuz \
-		--initrd /out/initrd.gz --cmdline '$cmdline' > /dev/null
+		--initrd /out/initrd.zst --cmdline '$cmdline' > /dev/null
 	"
 
-for f in boot installer.img initrd.gz vmlinuz bootblock; do
+for f in boot installer.img initrd.zst vmlinuz bootblock; do
 	cp "$work/$f" "$out/$f"
 done
 rm -f "$out"/linux-image-*.deb
@@ -226,12 +226,12 @@ cp "$tree/installer/README.txt" "$out/README.txt"
 	echo
 	sed 's/^/  /' "$work/udebs.list"
 } > "$out/MANIFEST"
-(cd "$out" && shasum -a 256 boot installer.img initrd.gz vmlinuz bootblock \
+(cd "$out" && shasum -a 256 boot installer.img initrd.zst vmlinuz bootblock \
 	linux-image-*.deb README.txt MANIFEST > SHA256SUMS)
 name=next68k-debian-installer-$date
 rm -rf "$work/$name" "$out"/next68k-debian-installer-*.tar.xz
 mkdir "$work/$name"
-(cd "$out" && cp README.txt MANIFEST SHA256SUMS boot installer.img initrd.gz \
+(cd "$out" && cp README.txt MANIFEST SHA256SUMS boot installer.img initrd.zst \
 	vmlinuz bootblock "$(basename "$deb")" "$work/$name/")
 tar -C "$work" -cJf "$out/$name.tar.xz" "$name"
 rm -rf "$work/$name"

@@ -259,7 +259,7 @@ again whenever any of those has changed. Everything lands in
 | `installer.img` | a disk that boots the installer: for a SCSI emulator (BlueSCSI, SCSI2SD) or a second disk in Previous |
 | `README.txt` | instructions for whoever gets it (from `installer/README.txt`) |
 | `MANIFEST` | the commits it was built from, and every udeb's version |
-| `initrd.gz`, `vmlinuz`, `bootblock`, `linux-image-*.deb`, `SHA256SUMS` | the parts |
+| `initrd.zst`, `vmlinuz`, `bootblock`, `linux-image-*.deb`, `SHA256SUMS` | the parts |
 
 The installer is the regular debian-installer, with every component in its
 initrd (`installer/packages`, assembled by `installer/mkinitrd.py`, which

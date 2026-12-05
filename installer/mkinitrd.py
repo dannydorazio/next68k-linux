@@ -7,20 +7,20 @@ InRelease's signature with Debian Ports' keyring and each file's SHA-256.
 Unpacks them and our own udebs with dpkg, as debian-installer's build does
 (build/Makefile, the tree targets), adds libgcc_s and libatomic, which
 have no udebs, and busybox's wget, and optionally a preseed.cfg, and
-writes the tree as a gzip-compressed cpio archive: a 25 MHz 68040 takes
-over 4 minutes to decompress it from xz.  Every ELF file's libraries are
-checked to be in the tree.
+writes the tree as a cpio archive compressed with zstd -19, which keeps
+the netboot image under the 16 MiB the ROM loads.  The kernel takes 94
+seconds to unpack it on a 64 MB NeXTcube, gzip's 46 (2 MB bigger) and xz's
+over 4 minutes.  Every ELF file's libraries are checked to be in the tree.
 
 Runs as root in the build container (build-installer.sh), which has dpkg,
 sqv, Debian Ports' keyring and m68k-linux-gnu-readelf.
 
 usage: mkinitrd.py --packages FILE --local DIR [--preseed FILE] --cache DIR
-                   --tree DIR -o initrd.gz [--manifest FILE]
+                   --tree DIR -o initrd.zst [--manifest FILE]
                    [--mirror URL] [--suite SUITE] [--version STRING]
 """
 
 import argparse
-import gzip
 import hashlib
 import lzma
 import os
@@ -401,8 +401,11 @@ def main():
     cpio = subprocess.run("cd '%s' && find . | LC_ALL=C sort | "
                           "cpio -o -H newc --quiet -R 0:0" % args.tree,
                           shell=True, check=True, capture_output=True).stdout
+    # -19, as the kernel's own build does for an initramfs: the kernel
+    # unpacks it in a stream, so it allocates the whole window (8 MB).
     with open(args.output, "wb") as f:
-        f.write(gzip.compress(cpio, compresslevel=9, mtime=0))
+        f.write(subprocess.run(["zstd", "-19", "-q", "-c"], input=cpio,
+                               check=True, capture_output=True).stdout)
     print("%s: %d KB (%d KB unpacked)" % (args.output,
           os.path.getsize(args.output) >> 10, len(cpio) >> 10))
     if args.manifest:
